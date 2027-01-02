@@ -80,7 +80,8 @@ object AppPlayer {
 
     /**
      * The player's view. Its controls are the time bar, shuffle and repeat (the same two the
-     * music player has), subtitles and full screen; they show while paused. The rest is done on
+     * music player has), subtitles and full screen; they show while paused, and while it plays
+     * a thin time bar stays at the bottom. The rest is done on
      * the picture itself ([ZoomPlayerView]): a tap plays and pauses, taps that follow each other
      * skip 10 s, a swipe to the left or right calls [onSwipe] with +1 or -1 (the next or previous
      * in the player's list unless given), and while paused a pinch zooms ([onZoomed] tells
@@ -102,7 +103,11 @@ object AppPlayer {
             setRepeatToggleModes(RepeatModeUtil.REPEAT_TOGGLE_MODE_ALL or RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE)
             setShowSubtitleButton(true)
             if (onFullscreen != null) setFullscreenButtonClickListener { onFullscreen(it) }
-            setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { onControls(it == android.view.View.VISIBLE) })
+            setControllerVisibilityListener(PlayerView.ControllerVisibilityListener {
+                controlsShown(it == View.VISIBLE)
+                onControls(it == View.VISIBLE)
+            })
+            controlsShown(findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.visibility == View.VISIBLE)
             // Only the controls: the picture, artwork and photos inside the player keep their colors.
             findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.let { noPureWhite(it) }
             findViewById<ComposeView>(R.id.player_time)?.setContent { VNITASTheme { PlayerTime(player) } }
@@ -139,7 +144,8 @@ object AppPlayer {
  * does for photos. Playing again, or another video, returns to 1x.
  *
  * There are no buttons to play, skip or change the video (owner, 2027-01-02). One tap plays or
- * pauses; the controls that are left show while paused and go when it plays. Taps that follow
+ * pauses; the controls that are left show while paused and go when it plays, when only a thin
+ * time bar stays at the bottom, as in YouTube Shorts: dragged, it seeks. Taps that follow
  * each other on one half of the picture skip, as in YouTube: the second tap and each one after
  * it goes 10 seconds back (left half) or forward (right half), and the sum so far ("10s",
  * "20s"...) shows on that half until the taps stop; the first tap's play or pause is undone.
@@ -172,6 +178,51 @@ private class ZoomPlayerView(
     private var lastX = 0f
     private var lastY = 0f
     private var lastSpan = 0f
+
+    /** The time bar shown while the controls are not: a line at the bottom, above the system's bar. */
+    private val thin = android.view.LayoutInflater.from(context).inflate(R.layout.player_thin_bar, this, false) as DefaultTimeBar
+    private var scrubbing = false
+    private val tick = object : Runnable {
+        override fun run() {
+            val p = player
+            if (p != null && thin.visibility == VISIBLE && !scrubbing) {
+                thin.setDuration(p.duration.takeIf { it != C.TIME_UNSET } ?: 0L)
+                thin.setPosition(p.currentPosition)
+                thin.setBufferedPosition(p.bufferedPosition)
+            }
+            postDelayed(this, TIME_TICK_MS)
+        }
+    }
+
+    init {
+        (overlayFrameLayout ?: this).addView(thin)
+        thin.addListener(object : androidx.media3.ui.TimeBar.OnScrubListener {
+            override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
+                scrubbing = true
+            }
+
+            override fun onScrubMove(timeBar: androidx.media3.ui.TimeBar, position: Long) = Unit
+
+            override fun onScrubStop(timeBar: androidx.media3.ui.TimeBar, position: Long, canceled: Boolean) {
+                scrubbing = false
+                if (!canceled) player?.seekTo(position)
+            }
+        })
+    }
+
+    /** The thin time bar is there when the controls (with their own time bar) are not. */
+    fun controlsShown(shown: Boolean) {
+        thin.visibility = if (shown) GONE else VISIBLE
+    }
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // Lifted over the system's bar where this view reaches under it.
+        val bar = androidx.core.view.ViewCompat.getRootWindowInsets(this)
+            ?.getInsetsIgnoringVisibility(androidx.core.view.WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
+        val at = IntArray(2).also { getLocationInWindow(it) }
+        thin.translationY = -(bar - (rootView.height - at[1] - height)).coerceAtLeast(0).toFloat()
+    }
 
     /** The last tap: when, and on which half (-1 left, 1 right; 0 on a control, which is not a skip). */
     private var tapTime = 0L
@@ -213,7 +264,7 @@ private class ZoomPlayerView(
             v.getLocationInWindow(at)
             return x >= at[0] && x < at[0] + v.width && y >= at[1] && y < at[1] + v.height
         }
-        return findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.let { hit(it) } == true
+        return hit(thin) || findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.let { hit(it) } == true
     }
 
     /** One more skip of the player's 10 seconds to [side], and the sum shown on that half. */
@@ -268,10 +319,12 @@ private class ZoomPlayerView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         player?.addListener(reset)
+        post(tick)
     }
 
     override fun onDetachedFromWindow() {
         player?.removeListener(reset)
+        removeCallbacks(tick)
         removeCallbacks(hideSkipped)
         removeCallbacks(hideAgain)
         if (skips > 0) hideSkipped.run()

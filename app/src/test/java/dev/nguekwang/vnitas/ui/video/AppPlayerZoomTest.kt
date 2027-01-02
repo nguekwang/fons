@@ -161,9 +161,23 @@ class AppPlayerZoomTest {
         // A swipe is not a tap.
         assertFalse(player.playWhenReady)
 
+        // With the controls away the thin time bar is there, and a touch on it is its own.
+        view.hideController()
+        repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        val thin = view.findViewById<View>(dev.nguekwang.vnitas.R.id.player_thin_bar)
+        assertTrue(thin.isShown)
+        val thinAt = IntArray(2).also { thin.getLocationInWindow(it) }
+        swipe(600f, 200f, thinAt[1] + thin.height / 2f)
+        assertEquals(1, player.currentMediaItemIndex)
+        event(view, MotionEvent.ACTION_DOWN, 400f to thinAt[1] + thin.height / 2f)
+        event(view, MotionEvent.ACTION_UP, 400f to thinAt[1] + thin.height / 2f)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+
         // A drag along the time bar is the time bar's.
         view.showController()
         repeat(10) { shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100)) }
+        assertFalse(thin.isShown)
         val bar = view.findViewById<View>(androidx.media3.ui.R.id.exo_progress)
         val at = IntArray(2).also { bar.getLocationInWindow(it) }
         swipe(600f, 200f, at[1] + bar.height / 2f)
