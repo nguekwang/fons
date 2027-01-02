@@ -113,6 +113,9 @@ class AppContainer(private val context: Context) {
 
     val repository = LibraryRepository(context, this)
 
+    /** The copies of B2 and GitHub files that the viewers read. */
+    val viewCache by lazy { dev.nguekwang.vnitas.data.ViewCache(context, this) }
+
     /** The video being watched, also while its screen is away. */
     val video by lazy { dev.nguekwang.vnitas.ui.video.VideoDock(context, this) }
 

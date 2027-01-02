@@ -58,10 +58,15 @@ class DocStore(context: Context) {
             name.isNotBlank() && name.length <= 200 && !name.startsWith(".") &&
                 name.none { it == '/' || it == '\\' || it == '\u0000' || it == ':' || it == '*' || it == '?' || it == '"' || it == '<' || it == '>' || it == '|' }
 
-        /** The text of [file] if the document editor can hold it: a known text extension, not too long, no binary. */
-        fun textOf(file: File): String? {
-            if (!DocLang.known(file.name) || !file.isFile || file.length() > MAX_TEXT) return null
-            return runCatching { file.readText() }.getOrNull()?.takeIf { '\u0000' !in it }
+        /** The text of [file] if the document editor can hold it: text in a charset the app reads, not too long. */
+        fun textOf(file: File): String? = read(file, MAX_TEXT)?.first
+
+        /** The text of [file] and the charset it is written in; null when it is longer than [max] bytes or is not text. */
+        fun read(file: File, max: Long): Pair<String, java.nio.charset.Charset>? {
+            if (!file.isFile || file.length() > max) return null
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+            val charset = dev.nguekwang.vnitas.core.FileLook.charset(bytes, whole = true) ?: return null
+            return String(bytes, charset) to charset
         }
 
         const val MAX_TEXT = 1_000_000L

@@ -290,23 +290,24 @@ fun DocEditorScreen(a: Actions, name: String) {
     DocEditor(a, { store.write(name, it) }, name, name, text, sender, link)
 }
 
-fun fileDocRoute(path: String) = "doc/file?path=" + android.net.Uri.encode(path)
-
-/** The same editor on a text file where it lies on this phone (opened from a file list), saved in place. */
+/**
+ * The same editor on a text file where it lies on this phone (opened from a file list by
+ * [dev.nguekwang.vnitas.ui.FileViewScreen]), saved in place in the charset it was written in.
+ * With [readOnly] (a copy of a B2 or GitHub file) it is only read.
+ */
 @Composable
-fun FileDocScreen(a: Actions, path: String) {
+fun FileDocScreen(a: Actions, path: String, readOnly: Boolean = false) {
     val file = remember(path) { java.io.File(path) }
-    var text by remember(path) { mutableStateOf<String?>(null) }
+    var read by remember(path) { mutableStateOf<Pair<String, java.nio.charset.Charset>?>(null) }
     LaunchedEffect(path) {
-        text = withContext(Dispatchers.IO) { DocStore.textOf(file) }
-        if (text == null) {
-            a.message(dev.nguekwang.vnitas.ui.common.Notices.NO_PREVIEW)
+        read = withContext(Dispatchers.IO) { DocStore.read(file, DocStore.MAX_TEXT) }
+        if (read == null) {
+            a.message("\u26A0")
             a.nav.popBackStack()
         }
     }
-    val initial = text
-    if (initial == null) return Box(Modifier.fillMaxSize().background(Ground))
-    DocEditor(a, { runCatching { file.writeText(it) }.isSuccess }, path, file.name, initial, null, null)
+    val (initial, charset) = read ?: return Box(Modifier.fillMaxSize().background(Ground))
+    DocEditor(a, { readOnly || runCatching { file.writeText(it, charset) }.isSuccess }, path, file.name, initial, null, null, readOnly)
 }
 
 /** What an open document keeps while one of its pictures is shown in the viewer. */
@@ -323,16 +324,17 @@ class DocSession : androidx.lifecycle.ViewModel() {
  * preview with the eye symbol. Changes are saved a moment after typing stops and on leaving.
  * Markdown gets a row of symbols that write its marks (heading, bold, italic, list, task, quote,
  * code, link) at the cursor. The picture symbol puts in a picture or video from B2, this phone or
- * GitHub, by its address ([MediaAddress]).
+ * GitHub, by its address ([MediaAddress]). With [readOnly] nothing can be typed or put in.
  */
 @Composable
-private fun DocEditor(a: Actions, write: (String) -> Boolean, key: String, name: String, initial: String, sender: DocSender?, link: DocLink?) {
+private fun DocEditor(a: Actions, write: (String) -> Boolean, key: String, name: String, initial: String, sender: DocSender?, link: DocLink?, readOnly: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val lang = remember(name) { DocLang.of(name) }
     var value by remember { mutableStateOf(TextFieldValue(initial)) }
     var saved by remember { mutableStateOf(initial) }
-    val session = androidx.lifecycle.viewmodel.compose.viewModel(key = key) { DocSession() }
+    // What is only read opens drawn, when it can be.
+    val session = androidx.lifecycle.viewmodel.compose.viewModel(key = key) { DocSession().apply { preview = readOnly && lang.preview } }
     val opened = remember { session.opened ?: initial.also { session.opened = it } }
     val preview = session.preview
     val undos = session.undos
@@ -421,12 +423,12 @@ private fun DocEditor(a: Actions, write: (String) -> Boolean, key: String, name:
                 }
             }
             // The languages with a preview are the ones that can show a picture.
-            if (lang.preview) ShownIconButton(onClick = { picking = true }, enabled = !preview) { Icon(Icons.Filled.AddPhotoAlternate, "Picture or video") }
+            if (lang.preview) ShownIconButton(onClick = { picking = true }, enabled = !preview && !readOnly) { Icon(Icons.Filled.AddPhotoAlternate, "Picture or video") }
             // Send to GitHub (a pull request), after saving what is on the screen.
             if (sender != null) SendButton(sender, name, before = { go -> save(go) })
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = LightGray, modifier = Modifier.padding(horizontal = 8.dp))
         }
-        if (lang == DocLang.MARKDOWN && !preview) {
+        if (lang == DocLang.MARKDOWN && !preview && !readOnly) {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 MarkButton(Icons.Filled.Title, "Heading") { insert("# ", linePrefix = true) }
                 MarkButton(Icons.Filled.FormatBold, "Bold") { insert("**", "**") }
@@ -447,6 +449,7 @@ private fun DocEditor(a: Actions, write: (String) -> Boolean, key: String, name:
             BasicTextField(
                 value = value,
                 onValueChange = ::change,
+                readOnly = readOnly,
                 visualTransformation = transformation,
                 textStyle = TextStyle(color = LightGray, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp),
                 cursorBrush = SolidColor(LightGray),

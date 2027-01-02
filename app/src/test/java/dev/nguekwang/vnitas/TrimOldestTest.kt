@@ -29,4 +29,17 @@ class TrimOldestTest {
         trimOldest(dir.root, 10)
         assertEquals(listOf("a.jpg", "b.jpg.tmp"), names())
     }
+
+    /** The copies the viewers read lie each in a folder of its own: the oldest goes with its folder, the one in use stays. */
+    @Test fun removesFromFoldersAndKeepsTheOneInUse() {
+        fun copy(name: String, usedAt: Long) = File(dir.root, "$name/file.bin").apply {
+            parentFile!!.mkdirs()
+            writeBytes(ByteArray(10))
+            setLastModified(usedAt)
+        }
+        val inUse = copy("a", 1_000_000)
+        copy("b", 2_000_000); copy("c", 3_000_000)
+        trimOldest(dir.root, 10) { it != inUse }
+        assertEquals(listOf("a", "c"), names())
+    }
 }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
@@ -35,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
-import dev.nguekwang.vnitas.ui.common.Notices
 import dev.nguekwang.vnitas.ui.theme.DarkGray
 import dev.nguekwang.vnitas.ui.theme.Ground
 import kotlinx.coroutines.Dispatchers
@@ -46,11 +44,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-fun pdfRoute(path: String) = "pdf?path=" + android.net.Uri.encode(path)
-
 /**
  * The PDF viewer: the pages one under the other, as wide as the screen. Two fingers enlarge, one
  * finger moves. Back is the phone's back gesture. Android draws the pages; nothing leaves the app.
+ * Opened by [FileViewScreen]. A PDF that Android cannot draw (damaged, or with a password) shows as its bytes.
  */
 @UnstableApi
 @Composable
@@ -61,14 +58,7 @@ fun PdfScreen(a: Actions, path: String) {
     // Android draws one page at a time.
     val one = remember(path) { Mutex() }
     DisposableEffect(pdf) { onDispose { runBlocking { one.withLock { pdf?.close() } } } }
-    if (pdf == null) {
-        // Not a PDF, or one that asks for a password.
-        LaunchedEffect(path) {
-            a.message(Notices.NO_PREVIEW)
-            a.nav.popBackStack()
-        }
-        return Box(Modifier.fillMaxSize().background(Ground))
-    }
+    if (pdf == null) return RawView(a, remember(path) { FileBytes(File(path)) })
     BoxWithConstraints(Modifier.fillMaxSize().background(Ground).systemBarsPadding()) {
         val width = constraints.maxWidth
         val list = rememberLazyListState()

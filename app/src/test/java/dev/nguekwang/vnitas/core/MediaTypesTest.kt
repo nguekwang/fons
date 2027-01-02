@@ -8,6 +8,10 @@ class MediaTypesTest {
         listOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "ts").forEach { assertEquals(it, MediaKind.VIDEO, MediaTypes.kindOf("a/b.$it")) }
         listOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus").forEach { assertEquals(it, MediaKind.AUDIO, MediaTypes.kindOf("x.$it")) }
         listOf("jpg", "jpeg", "png", "webp", "gif", "heic", "avif").forEach { assertEquals(it, MediaKind.IMAGE, MediaTypes.kindOf("x.$it")) }
+        // What the player and Android read is never left without a viewer (owner, 2027-01-02).
+        listOf("3gp", "mpg", "m2ts", "flv").forEach { assertEquals(it, MediaKind.VIDEO, MediaTypes.kindOf("x.$it")) }
+        listOf("m4b", "oga", "mka", "amr").forEach { assertEquals(it, MediaKind.AUDIO, MediaTypes.kindOf("x.$it")) }
+        assertEquals(MediaKind.IMAGE, MediaTypes.kindOf("x.bmp"))
         assertEquals(MediaKind.VIDEO, MediaTypes.kindOf("CLIP.MP4"))
         assertEquals(MediaKind.OTHER, MediaTypes.kindOf("notes.txt"))
         assertEquals(MediaKind.OTHER, MediaTypes.kindOf(".hidden"))

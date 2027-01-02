@@ -30,6 +30,14 @@ import androidx.compose.ui.res.vectorResource
 import dev.nguekwang.vnitas.R
 import android.net.Uri
 import dev.nguekwang.vnitas.core.ErrorText
+import dev.nguekwang.vnitas.core.MediaKind
+import dev.nguekwang.vnitas.core.MediaTypes
+import dev.nguekwang.vnitas.core.UserError
+import dev.nguekwang.vnitas.data.local.LocalMedia
+import dev.nguekwang.vnitas.ui.common.icon
+import dev.nguekwang.vnitas.ui.viewRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import dev.nguekwang.vnitas.data.api.GhEntry
 import dev.nguekwang.vnitas.data.api.GhRepo
 import dev.nguekwang.vnitas.studio.DocLang
@@ -101,8 +109,15 @@ fun GitHubScreen(a: Actions, repo: String, branch: String, path: String) {
         busy = true
         a.run {
             try {
-                val name = takeGitHubDoc(a.c.github, DocStore(context), DocLinks(context), repo, branch, e.path)
-                a.nav.navigate(docRoute(name))
+                val kind = MediaTypes.kindOf(e.name)
+                // A picture, video, song or PDF, and whatever is not text, opens in its viewer from a copy on the phone.
+                val copy = if (kind == MediaKind.OTHER && DocLang.known(e.name)) null
+                else a.c.viewCache.git(repo, e.path, branch.ifEmpty { null }) ?: throw UserError("File not found. It may have been deleted")
+                when {
+                    copy != null && kind != MediaKind.OTHER -> a.open(LocalMedia.of(copy), null, -1)
+                    copy != null && withContext(Dispatchers.IO) { DocStore.textOf(copy) } == null -> a.nav.navigate(viewRoute(copy.path, readOnly = true))
+                    else -> a.nav.navigate(docRoute(takeGitHubDoc(a.c.github, DocStore(context), DocLinks(context), repo, branch, e.path)))
+                }
             } finally {
                 busy = false
             }
@@ -129,7 +144,7 @@ fun GitHubScreen(a: Actions, repo: String, branch: String, path: String) {
                 else LazyColumn(Modifier.fillMaxSize()) {
                     items(list, key = { it.path }) { e ->
                         if (e.dir) FolderRow(e.name, onClick = { a.nav.navigate(Roots.gitHubRoute(repo, branch, e.path)) })
-                        else FolderRow(e.name, icon = DocLang.of(e.name).icon(), dim = busy, onClick = { open(e) })
+                        else FolderRow(e.name, icon = MediaTypes.kindOf(e.name).let { if (it == MediaKind.OTHER) DocLang.of(e.name).icon() else it.icon() }, dim = busy, onClick = { open(e) })
                     }
                 }
             } ?: Loading()

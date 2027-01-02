@@ -85,7 +85,8 @@ object AppPlayer {
     /**
      * The player's view. Its controls are the time bar, shuffle and repeat (the same two the
      * music player has), subtitles and full screen; they show while paused, and while it plays
-     * a thin time bar stays at the bottom. The rest is done on
+     * a thin time bar stays at the bottom. Both go a moment after the last tap, so that nothing
+     * lies over the picture (owner, 2027-01-02). The rest is done on
      * the picture itself ([ZoomPlayerView]): a tap plays and pauses, taps that follow each other
      * skip 10 s, a swipe to the left or right calls [onSwipe] with +1 or -1 (the next or previous
      * in the player's list unless given), and while paused a pinch zooms ([onZoomed] tells
@@ -158,7 +159,9 @@ object AppPlayer {
  *
  * There are no buttons to play, skip or change the video (owner, 2027-01-02). One tap plays or
  * pauses; the controls that are left show while paused and go when it plays, when only a thin
- * time bar stays at the bottom, as in YouTube Shorts: dragged, it seeks. Taps that follow
+ * time bar stays at the bottom, as in YouTube Shorts: dragged, it seeks. [REST_MS] after the
+ * last tap the time bar and the controls go, paused or not, and the next tap brings them back
+ * (owner, 2027-01-02: in landscape they lay over the picture). Taps that follow
  * each other on one half of the picture move in time ([SeekTaps]), and the sum so far ("10s",
  * "20s"...) shows on that half until the taps stop; the first tap's play or pause is undone.
  * A swipe to the left or right calls [onSwipe] with +1 or -1, unless the picture is zoomed
@@ -222,9 +225,41 @@ private class ZoomPlayerView(
         })
     }
 
-    /** The thin time bar is there when the controls (with their own time bar) are not. */
+    private var controls = false
+
+    /** Nothing has been tapped for [REST_MS]: the picture is alone. */
+    private var rested = false
+    private val rest: Runnable = object : Runnable {
+        override fun run() {
+            // A finger still on the time bar keeps it.
+            if (scrubbing || held) return wake()
+            rested = true
+            hideController()
+            showThin()
+        }
+    }
+
+    /** A finger is down on a control. */
+    private var held = false
+
+    /** A tap, or a touch on a control: the time bar is there again, for [REST_MS]. */
+    private fun wake() {
+        rested = false
+        removeCallbacks(rest)
+        postDelayed(rest, REST_MS)
+        showThin()
+    }
+
+    /** The thin time bar is there when the controls (with their own time bar) are not, until the rest. */
+    private fun showThin() {
+        thin.visibility = if (controls || rested) GONE else VISIBLE
+    }
+
     fun controlsShown(shown: Boolean) {
-        thin.visibility = if (shown) GONE else VISIBLE
+        val came = shown && !controls
+        controls = shown
+        // Controls that come by themselves (the end of the video) go after the same time.
+        if (came) wake() else showThin()
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -335,11 +370,13 @@ private class ZoomPlayerView(
         super.onAttachedToWindow()
         player?.addListener(reset)
         post(tick)
+        wake()
     }
 
     override fun onDetachedFromWindow() {
         player?.removeListener(reset)
         removeCallbacks(tick)
+        removeCallbacks(rest)
         removeCallbacks(hideSkipped)
         removeCallbacks(hideAgain)
         if (skips > 0) hideSkipped.run()
@@ -355,6 +392,8 @@ private class ZoomPlayerView(
             startY = ev.y
             downSide = if (onControl(ev)) 0 else if (ev.x < width / 2f) -1 else 1
         }
+        held = downSide == 0 && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+        if (downSide == 0) wake()
         if (swiped) return true
         if (!mine && action == MotionEvent.ACTION_MOVE && ev.pointerCount == 1 && downSide != 0 && scale == 1f) {
             val dx = ev.x - startX
@@ -368,6 +407,7 @@ private class ZoomPlayerView(
         if (!mine && action == MotionEvent.ACTION_UP) {
             val tap = hypot(ev.x - startX, ev.y - startY) <= slop && ev.eventTime - ev.downTime < ViewConfiguration.getLongPressTimeout()
             if (tap && downSide != 0) {
+                wake()
                 val ms = taps.tap(downSide > 0, ev.eventTime)
                 if (ms != 0L) {
                     cancelControls(ev)
@@ -442,6 +482,9 @@ private class ZoomPlayerView(
         picture.translationY = shiftY
     }
 }
+
+/** How long the time bar and the controls stay after the last tap. */
+private const val REST_MS = 3000L
 
 /** How long the skipped seconds stay after the last tap. */
 private const val SKIP_SHOWN_MS = 600L

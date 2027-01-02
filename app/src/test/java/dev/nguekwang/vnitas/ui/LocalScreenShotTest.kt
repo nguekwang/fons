@@ -139,7 +139,7 @@ class LocalScreenShotTest {
         shoot("local-5-played", dir.absolutePath)
     }
 
-    /** Tapping the only row of a folder: videos and music stay in the app, a PDF goes to the app the user picks. */
+    /** Tapping the only row of a folder: videos, music and every other file stay in the app. */
     @Test fun tapStaysInTheApp() {
         StorageAccess.grantedForTest = true
         val root = makeFiles()
@@ -154,15 +154,16 @@ class LocalScreenShotTest {
         assertEquals(VideoPlayerActivity::class.java.name, video.component?.className)
         assertEquals(File(root, "Movies/clip.mp4").absolutePath, video.getStringExtra(VideoPlayerActivity.EXTRA_PATH))
         assertNull(opened("Music"))
-        // Text stays in the app too (the document editor); a file of zero bytes is not text.
-        // This test's screen has no editor page: the tap asks for it and nothing outside starts.
+        // Everything else stays in the app too, in the one viewer of files (text in the document editor,
+        // a PDF as pages, anything else as bytes); a file of zero bytes is not text.
+        // This test's screen has no viewer page: the tap asks for it and nothing outside starts.
         val asked = runCatching { opened("Documents") }
-        assertEquals(true, asked.exceptionOrNull()?.message?.contains("doc/file?path="))
+        assertEquals(true, asked.exceptionOrNull()?.message?.contains("view?path="))
         assertNull(app.nextStartedActivity)
         assertEquals("hello", dev.nguekwang.vnitas.studio.DocStore.textOf(File(root, "memo.txt")))
         assertNull(dev.nguekwang.vnitas.studio.DocStore.textOf(File(root, "Documents/notes.txt")))
         assertNull(dev.nguekwang.vnitas.studio.DocStore.textOf(File(root, "Pdf/manual.pdf")))
-        assertEquals(true, runCatching { opened("Pdf") }.exceptionOrNull()?.message?.contains("pdf?path="))
+        assertEquals(true, runCatching { opened("Pdf") }.exceptionOrNull()?.message?.contains("view?path="))
         assertNull(app.nextStartedActivity)
     }
 

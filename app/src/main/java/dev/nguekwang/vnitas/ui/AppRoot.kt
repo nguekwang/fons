@@ -197,8 +197,10 @@ fun AppRoot(
                 page("studio/music/{id}") { e -> dev.nguekwang.vnitas.studio.MusicEditorScreen(actions, e.arguments?.getString("id") ?: "") }
                 page("studio/video/{id}") { e -> dev.nguekwang.vnitas.studio.MovieEditorScreen(actions, e.arguments?.getString("id") ?: "") }
                 page("studio/doc/{name}") { e -> dev.nguekwang.vnitas.studio.DocEditorScreen(actions, e.arguments?.getString("name") ?: "") }
-                page("pdf?path={path}") { e -> PdfScreen(actions, e.arguments?.getString("path") ?: "") }
-                page("doc/file?path={path}") { e -> dev.nguekwang.vnitas.studio.FileDocScreen(actions, e.arguments?.getString("path") ?: "") }
+                page(
+                    "view?path={path}&ro={ro}",
+                    arguments = listOf(navArgument("path") { type = NavType.StringType; defaultValue = "" }, navArgument("ro") { type = NavType.BoolType; defaultValue = false }),
+                ) { e -> FileViewScreen(actions, e.arguments?.getString("path") ?: "", e.arguments?.getBoolean("ro") ?: false) }
                 page("search") { SearchScreen(actions) }
                 page("temperatio") { TemperatioScreen(actions) }
                 // It comes up from the bottom. Swiped down, it slides away to the screen it was opened from; the music plays on in the mini player.
@@ -259,7 +261,7 @@ fun AppRoot(
 
 /** Whether the tab bar and the mini player show under the screen [route]: not under a viewer, the player or an editor. */
 private fun hasBar(route: String) =
-    !route.startsWith("photo/") && route != "nowplaying" && route != "snaps" && !route.startsWith("studio/") && !route.startsWith("doc/") && !route.startsWith("pdf?")
+    !route.startsWith("photo/") && route != "nowplaying" && route != "snaps" && !route.startsWith("studio/") && !route.startsWith("view?")
 
 /**
  * One screen on solid ground: two screens overlap while they move. With [bar] it ends [under]

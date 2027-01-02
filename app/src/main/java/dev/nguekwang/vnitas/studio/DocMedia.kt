@@ -12,7 +12,6 @@ import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
 import dev.nguekwang.vnitas.AppContainer
-import dev.nguekwang.vnitas.core.Hash
 import dev.nguekwang.vnitas.core.MediaKind
 import dev.nguekwang.vnitas.core.MediaTypes
 import dev.nguekwang.vnitas.data.db.MediaFile
@@ -25,7 +24,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
-import java.io.File
 
 /**
  * Pictures and videos in a document are written as addresses, never copied into it:
@@ -109,23 +107,13 @@ class DocMedia(private val context: Context, private val c: AppContainer, privat
         }
     }
 
-    /** A repository's file, kept in the cache for an hour (longer when GitHub cannot be reached). */
-    private suspend fun fromGitHub(path: String): MediaFile? = withContext(Dispatchers.IO) {
+    /** A repository's file, from the copies the viewers read ([dev.nguekwang.vnitas.data.ViewCache]). */
+    private suspend fun fromGitHub(path: String): MediaFile? {
         val parts = path.split('/', limit = 3)
-        if (parts.size < 3) return@withContext null
+        if (parts.size < 3) return null
         val repo = "${parts[0]}/${parts[1]}"
-        // A folder of its own, so that the viewers find no other file beside it.
-        val kept = File(context.cacheDir, "git/${Hash.sha1Hex(path)}/${MediaTypes.nameOf(path)}")
-        if (!kept.isFile || System.currentTimeMillis() - kept.lastModified() > 3_600_000) {
-            val there = try {
-                c.github.download(repo, parts[2], kept, link?.takeIf { it.repo == repo }?.base)
-            } catch (e: dev.nguekwang.vnitas.core.UserError) {
-                if (!kept.isFile) throw e
-                true
-            }
-            if (!there) return@withContext null
-        }
-        LocalMedia.get(kept.absolutePath)
+        val kept = c.viewCache.git(repo, parts[2], link?.takeIf { it.repo == repo }?.base) ?: return null
+        return withContext(Dispatchers.IO) { LocalMedia.get(kept.absolutePath) }
     }
 
     /**

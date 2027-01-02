@@ -140,14 +140,20 @@ class ThumbFetcher(
 /** Limit of the saved video thumbnails; a removed one is made again when it is shown next. */
 private const val VIDEO_THUMBS_MAX_BYTES = 100L * 1024 * 1024
 
-/** Deletes the JPEGs in [dir] that were used longest ago until the rest fit in [maxBytes]. */
-internal fun trimOldest(dir: File, maxBytes: Long) {
-    val files = dir.listFiles { f -> f.extension == "jpg" }.orEmpty().map { Triple(it, it.lastModified(), it.length()) }
+/**
+ * Deletes the files under [dir] that [accept] (the JPEGs unless given) and that were used longest
+ * ago, until the rest fit in [maxBytes]. A folder left empty goes too.
+ */
+internal fun trimOldest(dir: File, maxBytes: Long, accept: (File) -> Boolean = { it.extension == "jpg" }) {
+    val files = dir.walkTopDown().filter { it.isFile && accept(it) }.map { Triple(it, it.lastModified(), it.length()) }.toList()
     var total = files.sumOf { it.third }
     if (total <= maxBytes) return
     for ((file, _, size) in files.sortedBy { it.second }) {
         if (total <= maxBytes) return
-        if (file.delete()) total -= size
+        if (file.delete()) {
+            total -= size
+            file.parentFile?.takeIf { it != dir }?.delete()
+        }
     }
 }
 

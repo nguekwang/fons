@@ -13,9 +13,10 @@ enum class MediaKind(val code: Int, val label: String) {
 }
 
 object MediaTypes {
-    val VIDEO_EXT = setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "ts")
-    val AUDIO_EXT = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus")
-    val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif")
+    // Every container the player reads and every picture Android draws, so none of them is left without a viewer.
+    val VIDEO_EXT = setOf("mp4", "mkv", "mov", "avi", "webm", "m4v", "ts", "3gp", "3g2", "mpg", "mpeg", "m2ts", "mts", "flv", "ogv")
+    val AUDIO_EXT = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "m4b", "oga", "mka", "amr", "ac3", "weba")
+    val IMAGE_EXT = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "avif", "bmp", "jfif")
     val SUBTITLE_EXT = setOf("srt", "vtt", "ass", "ssa", "ttml")
 
     fun extension(path: String): String {
@@ -43,7 +44,11 @@ object MediaTypes {
         "mkv" -> "video/x-matroska"
         "webm" -> "video/webm"
         "avi" -> "video/x-msvideo"
-        "opus", "ogg" -> "audio/ogg"
+        "m2ts", "mts" -> "video/mp2t"
+        "mpg", "mpeg" -> "video/mp2p"
+        "flv" -> "video/x-flv"
+        "mka" -> "audio/x-matroska"
+        "opus", "ogg", "oga" -> "audio/ogg"
         "flac" -> "audio/flac"
         else -> null
     }
