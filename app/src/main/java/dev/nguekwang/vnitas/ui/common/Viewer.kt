@@ -24,6 +24,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
@@ -56,6 +58,9 @@ import dev.nguekwang.vnitas.ui.theme.LightGray
  */
 @UnstableApi
 object Viewer {
+    /** How long the symbols stay over something that plays by itself (a video, a slideshow) before they go. */
+    const val CHROME_MILLIS = 5000
+
     /**
      * The list a viewer moves through and where the file at [path] is in it: the list it was
      * opened from ([queryId] of [QueryHolder], [index]), so next and previous follow what was on
@@ -80,7 +85,7 @@ object Viewer {
 
 /**
  * Everything over the picture of a viewer while its symbols show ([shown]): the thin row with
- * [title], the viewer's [own] symbols, then details and the file menu, the same for a photo and
+ * the file's title, the viewer's [own] symbols, then details and the file menu, the same for a photo and
  * a video. The details open under the row; [onInfo] hears when. The menu's actions are B2's: a
  * file of this phone is managed in local://. [onChanged] runs after the menu renamed, moved or
  * deleted the file.
@@ -91,7 +96,6 @@ fun ViewerChrome(
     a: Actions,
     file: MediaFile?,
     shown: Boolean,
-    title: String = file?.name ?: "",
     onInfo: (Boolean) -> Unit = {},
     onChanged: () -> Unit = {},
     own: @Composable RowScope.() -> Unit = {},
@@ -100,7 +104,7 @@ fun ViewerChrome(
     var menuFor by remember { mutableStateOf<String?>(null) }
     if (shown) {
         Column {
-            ViewerBar(title) {
+            ViewerBar(file?.displayTitle ?: "") {
                 own()
                 if (file != null) {
                     IconButton(onClick = { info = !info; onInfo(info) }) { Icon(Icons.Filled.Info, "Details", tint = LightGray) }
@@ -126,6 +130,16 @@ private fun ViewerInfo(c: AppContainer, f: MediaFile) {
         InfoLine(Icons.Filled.Update, Format.date(f.modified), "Modified", LightGray)
         InfoLine(Icons.Filled.Straighten, Format.size(f.size), "Size", LightGray)
         InfoLine(Icons.Filled.Folder, "/" + f.parent.trimStart('/'), "Location", LightGray)
+    }
+}
+
+/** The screen does not sleep while [on]: a video is open, a slideshow runs. */
+@Composable
+fun KeepScreenOn(on: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, on) {
+        view.keepScreenOn = on
+        onDispose { view.keepScreenOn = false }
     }
 }
 

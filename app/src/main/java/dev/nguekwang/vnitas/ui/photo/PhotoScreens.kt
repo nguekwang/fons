@@ -3,6 +3,7 @@ package dev.nguekwang.vnitas.ui.photo
 import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.files.SelectionBar
 import dev.nguekwang.vnitas.ui.common.Viewer
+import dev.nguekwang.vnitas.ui.common.KeepScreenOn
 import dev.nguekwang.vnitas.ui.common.ViewerChrome
 import dev.nguekwang.vnitas.ui.common.ViewerError
 import dev.nguekwang.vnitas.ui.common.ViewerLoading
@@ -203,16 +204,29 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
     }
     val vm: ViewerViewModel = viewModel(key = "viewer:${r.first}:${r.second}") { ViewerViewModel(a.c, r.first, r.second) }
     val items = vm.items.collectAsLazyPagingItems()
+    // Once the last photo of the list is gone (deleted, moved away), the viewer closes, as the video player does.
+    var had by remember { mutableStateOf(false) }
     if (items.itemCount == 0) {
+        if (had) LaunchedEffect(Unit) { a.nav.popBackStack() }
         ViewerLoading(Modifier.background(Ground))
         return
     }
+    had = true
     val pager = rememberPagerState(initialPage = r.second.coerceIn(0, items.itemCount - 1)) { items.itemCount }
     var chrome by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
     val current = items.peek(pager.currentPage)
 
+    // A running slideshow is like a playing video: the screen stays on and the symbols go after a while.
+    KeepScreenOn(slideshow)
+    var info by remember { mutableStateOf(false) }
+    LaunchedEffect(slideshow, chrome, info) {
+        if (slideshow && chrome && !info) {
+            delay(Viewer.CHROME_MILLIS.toLong())
+            chrome = false
+        }
+    }
     LaunchedEffect(slideshow, pager.currentPage) {
         if (!slideshow) return@LaunchedEffect
         delay(4000)
@@ -225,7 +239,7 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
             if (f == null) ViewerLoading()
             else ZoomableImage(Thumb(f), f.name, f.path, onTap = { chrome = !chrome }, onZoomChanged = { if (page == pager.currentPage) zoomed = it })
         }
-        ViewerChrome(a, current, chrome) {
+        ViewerChrome(a, current, chrome, onInfo = { info = it }) {
             IconButton(onClick = { slideshow = !slideshow }) {
                 Icon(if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow, "Slideshow", tint = LightGray)
             }

@@ -15,7 +15,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.media3.ui.PlayerControlView
+import dev.nguekwang.vnitas.ui.common.KeepScreenOn
 import androidx.navigation.compose.rememberNavController
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.*
@@ -23,7 +23,6 @@ import android.content.pm.ActivityInfo
 import android.content.Context
 import dev.nguekwang.vnitas.Fixed
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -93,7 +92,6 @@ class VideoPlayerActivity : ComponentActivity() {
     private lateinit var player: ExoPlayer
     private var playback: ScreenPlayback? = null
     private var error by mutableStateOf<String?>(null)
-    private var title by mutableStateOf("")
     private var controlsVisible by mutableStateOf(true)
     private var speed by mutableStateOf(1.0f)
 
@@ -111,7 +109,6 @@ class VideoPlayerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val path = intent.getStringExtra(EXTRA_PATH) ?: return finish()
 
         player = AppPlayer.build(this, DefaultMediaSourceFactory(c.mediaDataSourceFactory))
@@ -138,7 +135,6 @@ class VideoPlayerActivity : ComponentActivity() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                title = mediaItem?.mediaMetadata?.title?.toString() ?: ""
                 current = files[mediaItem?.mediaId]
                 error = null
                 mediaItem?.let { lifecycleScope.launch { c.repository.recordPlay(it.mediaId) } }
@@ -189,6 +185,7 @@ class VideoPlayerActivity : ComponentActivity() {
                 val snackbar = remember { SnackbarHostState() }
                 val nav = rememberNavController()
                 val actions = remember { Actions(c, PlayerConnection(this), nav, this, scope, snackbar) }
+                KeepScreenOn(true)
                 Box(
                     Modifier.fillMaxSize().background(Ground)
                         .swipeSideways(enabled = true, own = { at -> view?.let { AppPlayer.onTimeBar(it, at.y) } == true }) {
@@ -201,7 +198,7 @@ class VideoPlayerActivity : ComponentActivity() {
                             AppPlayer.view(ctx, this@VideoPlayerActivity.player, onControls = { controlsVisible = it }, onFullscreen = { setFullscreen(it) })
                                 .also { view = it }
                         },
-                        update = { it.controllerShowTimeoutMs = if (infoOpen) 0 else PlayerControlView.DEFAULT_SHOW_TIMEOUT_MS },
+                        update = { it.controllerShowTimeoutMs = if (infoOpen) 0 else Viewer.CHROME_MILLIS },
                     )
                     if (waiting && error == null) ViewerLoading()
                     error?.let { msg ->
@@ -211,7 +208,7 @@ class VideoPlayerActivity : ComponentActivity() {
                             player.play()
                         }
                     }
-                    ViewerChrome(actions, current, controlsVisible, title, onInfo = { infoOpen = it }, onChanged = { dropIfGone() }) {
+                    ViewerChrome(actions, current, controlsVisible, onInfo = { infoOpen = it }, onChanged = { dropIfGone() }) {
                         SpeedButton(speed) { player.setPlaybackSpeed(it) }
                     }
                     // Only failures of the file menu show here (AGENTS.md: a success is not announced).
