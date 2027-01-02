@@ -5,6 +5,10 @@ import android.content.res.ColorStateList
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.viewinterop.AndroidView
+import dev.nguekwang.vnitas.playback.SeekTaps
+import dev.nguekwang.vnitas.playback.seekBy
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -98,7 +102,7 @@ object AppPlayer {
         ZoomPlayerView(context, onZoomed, onSwipe).apply {
             this.player = player
             // Behind the picture: the ground (#333333), not Media3's pure black.
-            setShutterBackgroundColor(0xFF333333.toInt())
+            setShutterBackgroundColor(GROUND)
             setShowShuffleButton(true)
             setRepeatToggleModes(RepeatModeUtil.REPEAT_TOGGLE_MODE_ALL or RepeatModeUtil.REPEAT_TOGGLE_MODE_ONE)
             setShowSubtitleButton(true)
@@ -134,6 +138,15 @@ object AppPlayer {
         }
     }
 
+    /** The picture alone, with no controls: a video docked in the bar above the tabs. */
+    fun picture(context: Context, player: Player): PlayerView =
+        PlayerView(context).apply {
+            useController = false
+            setShutterBackgroundColor(GROUND)
+            this.player = player
+        }
+
+    private val GROUND = 0xFF333333.toInt()
     private val LIGHT = 0xFFF3F3F3.toInt()
     private val DARK = 0xFF666666.toInt()
 }
@@ -146,8 +159,7 @@ object AppPlayer {
  * There are no buttons to play, skip or change the video (owner, 2027-01-02). One tap plays or
  * pauses; the controls that are left show while paused and go when it plays, when only a thin
  * time bar stays at the bottom, as in YouTube Shorts: dragged, it seeks. Taps that follow
- * each other on one half of the picture skip, as in YouTube: the second tap and each one after
- * it goes 10 seconds back (left half) or forward (right half), and the sum so far ("10s",
+ * each other on one half of the picture move in time ([SeekTaps]), and the sum so far ("10s",
  * "20s"...) shows on that half until the taps stop; the first tap's play or pause is undone.
  * A swipe to the left or right calls [onSwipe] with +1 or -1, unless the picture is zoomed
  * (then it moves the picture) or the finger started on a control.
@@ -224,9 +236,10 @@ private class ZoomPlayerView(
         thin.translationY = -(bar - (rootView.height - at[1] - height)).coerceAtLeast(0).toFloat()
     }
 
-    /** The last tap: when, and on which half (-1 left, 1 right; 0 on a control, which is not a skip). */
-    private var tapTime = 0L
-    private var tapSide = 0
+    /** The one rule for taps that move in time; here the moves of a run are also counted and shown. */
+    private val taps = SeekTaps()
+
+    /** The half the finger came down on (-1 left, 1 right; 0 on a control, whose taps are its own). */
     private var downSide = 0
     private var skips = 0
     private val hideSkipped = Runnable {
@@ -267,19 +280,19 @@ private class ZoomPlayerView(
         return hit(thin) || findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.let { hit(it) } == true
     }
 
-    /** One more skip of the player's 10 seconds to [side], and the sum shown on that half. */
-    private fun skip(side: Int) {
+    /** One more skip of [ms] (10 seconds on or back), and the sum shown on that half. */
+    private fun skip(ms: Long) {
         val p = player ?: return
+        val side = if (ms < 0) -1 else 1
         // The controls stay away while skipping, also when paused (pausing and seeking would bring them back).
         controllerAutoShow = false
         if (skips == 0) p.playWhenReady = playedBeforeTap
-        if (side < 0) p.seekBack() else p.seekForward()
+        p.seekBy(ms)
         skips++
         hideController()
         removeCallbacks(hideAgain)
         postDelayed(hideAgain, 300)
-        val step = (if (side < 0) p.seekBackIncrement else p.seekForwardIncrement) / 1000
-        skipped.text = context.getString(R.string.skipped_seconds, skips * step)
+        skipped.text = context.getString(R.string.skipped_seconds, skips * abs(ms) / 1000)
         skipped.translationX = side * width / 4f
         skipped.visibility = VISIBLE
         removeCallbacks(hideSkipped)
@@ -289,6 +302,8 @@ private class ZoomPlayerView(
     /** A tap on the picture: play or pause, and the controls are there while paused. */
     override fun performClick(): Boolean {
         val p = player ?: return false
+        // A touch on a control that did not take it (a time bar with no length yet) is not a tap on the picture.
+        if (downSide == 0) return false
         playedBeforeTap = p.playWhenReady
         val playing = p.playWhenReady && p.playbackState != Player.STATE_IDLE && p.playbackState != Player.STATE_ENDED
         if (playing) {
@@ -352,15 +367,18 @@ private class ZoomPlayerView(
         }
         if (!mine && action == MotionEvent.ACTION_UP) {
             val tap = hypot(ev.x - startX, ev.y - startY) <= slop && ev.eventTime - ev.downTime < ViewConfiguration.getLongPressTimeout()
-            val side = if (tap) downSide else 0
-            val within = if (skips > 0) SKIP_SHOWN_MS else ViewConfiguration.getDoubleTapTimeout().toLong()
-            val follows = side != 0 && side == tapSide && within > ev.eventTime - tapTime
-            tapSide = side
-            tapTime = ev.eventTime
-            if (follows) {
-                cancelControls(ev)
-                skip(side)
-                return true
+            if (tap && downSide != 0) {
+                val ms = taps.tap(downSide > 0, ev.eventTime)
+                if (ms != 0L) {
+                    cancelControls(ev)
+                    skip(ms)
+                    return true
+                }
+                // The first tap of a new run: the last run's sum goes.
+                if (skips > 0) {
+                    removeCallbacks(hideSkipped)
+                    hideSkipped.run()
+                }
             }
         }
         if (!mine) {
@@ -425,8 +443,18 @@ private class ZoomPlayerView(
     }
 }
 
-/** How long the skipped seconds stay after the last tap, and how long the next tap still adds to them. */
-private const val SKIP_SHOWN_MS = 800L
+/** How long the skipped seconds stay after the last tap. */
+private const val SKIP_SHOWN_MS = 600L
+/** The picture of the docked video [player], for the bar above the tabs. */
+@UnstableApi
+@Composable
+fun DockedPicture(player: Player) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { AppPlayer.picture(it, player) },
+        onRelease = { it.player = null },
+    )
+}
 
 /**
  * Position and length in the player's bottom bar (exo_player_control_view.xml), with the

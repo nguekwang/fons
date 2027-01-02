@@ -48,7 +48,7 @@ List (thumbnail grid, sorting), full screen, seek bar, playback speed, and no bu
 | Background, screen off, lock screen, notification shade | Media3 `MediaLibraryService` (foreground service, type mediaPlayback) and the default media notification (art, title, artist, play/pause, previous, next) |
 | Bluetooth earphone controls | No vendor-specific SDKs. Earphone buttons arrive through AVRCP at the MediaSession as standard Android media commands (play, pause, play/pause, previous, next), and Media3 turns them into Player actions. A play button that starts the app puts the service in the foreground at once, before anything plays; Android ends the app otherwise. If nothing plays within 10 seconds, it leaves the foreground |
 | Android Auto and similar | MediaLibraryService browse tree (recent, all songs), voice search (MEDIA_PLAY_FROM_SEARCH) |
-| Mini player | Above the bottom navigation. Play/pause, previous, next |
+| Mini player | Above the bottom navigation, one for the music and the video, whichever played last (`ui/video/VideoDock.kt`). Play/pause, previous, next; a tap brings the player up from the bottom |
 
 ### 5-4. Play only while connected to Bluetooth (`playback/AudioOutput.kt`, `playback/BluetoothGate.kt`)
 

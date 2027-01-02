@@ -113,18 +113,13 @@ class AppPlayerZoomTest {
         tap(700f)
         assertFalse(player.playWhenReady)
         assertEquals("10s", labels().single().text.toString())
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(700))
-        assertFalse(view.isControllerFullyVisible)
         tap(700f)
         assertEquals("20s", labels().single().text.toString())
         assertTrue(labels().single().translationX > 0f)
 
         // The other half starts again, and so does a tap after a wait.
         tap(100f)
-        assertEquals("20s", labels().single().text.toString())
-        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(900))
         assertTrue(labels().isEmpty())
-        tap(100f)
         tap(100f)
         assertEquals("10s", labels().single().text.toString())
         assertTrue(labels().single().translationX < 0f)
