@@ -36,7 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddPhotoAlternate
-import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
@@ -432,7 +432,7 @@ private fun DocEditor(a: Actions, write: (String) -> Boolean, key: String, name:
                 MarkButton(Icons.Filled.FormatBold, "Bold") { insert("**", "**") }
                 MarkButton(Icons.Filled.FormatItalic, "Italic") { insert("*", "*") }
                 MarkButton(Icons.AutoMirrored.Filled.FormatListBulleted, "List") { insert("- ", linePrefix = true) }
-                MarkButton(Icons.Filled.CheckBox, "Task") { insert("- [ ] ", linePrefix = true) }
+                MarkButton(Icons.Filled.Checklist, "Task") { insert("- [ ] ", linePrefix = true) }
                 MarkButton(Icons.Filled.FormatQuote, "Quote") { insert("> ", linePrefix = true) }
                 MarkButton(Icons.Filled.Code, "Code") { insert("`", "`") }
                 MarkButton(Icons.Filled.Link, "Link") { insert("[", "]()") }
