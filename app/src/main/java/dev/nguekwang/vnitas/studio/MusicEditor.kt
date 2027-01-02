@@ -5,7 +5,6 @@ import dev.nguekwang.vnitas.ui.common.PlayIcon
 import dev.nguekwang.vnitas.ui.common.EditorBar
 import dev.nguekwang.vnitas.ui.common.ExportButton
 import dev.nguekwang.vnitas.ui.common.ToggleSymbol
-import dev.nguekwang.vnitas.ui.common.ShownIconButton
 import android.graphics.Bitmap
 import android.content.Context
 import android.net.Uri
@@ -24,6 +23,7 @@ import kotlinx.coroutines.cancel
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -59,13 +59,13 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.TripOrigin
-import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import dev.nguekwang.vnitas.ui.common.AppSlider
-import dev.nguekwang.vnitas.ui.common.Clearance
+import dev.nguekwang.vnitas.ui.files.SelectionRow
+import dev.nguekwang.vnitas.ui.files.rememberSelection
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -222,7 +222,8 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
     val undos = remember { mutableStateListOf<Song>() }
     val redos = remember { mutableStateListOf<Song>() }
     var trackIndex by remember { mutableIntStateOf(song.tracks.indexOfFirst { it.instrument != Instrument.DRUMS }.coerceAtLeast(0)) }
-    var length by remember { mutableIntStateOf(1) }
+    val selection = rememberSelection()
+    var stretchFrom by remember { mutableStateOf<Song?>(null) }
     var playhead by remember { mutableStateOf<Double?>(null) }
     var adding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -304,7 +305,11 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
         // Tracks.
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             song.tracks.forEachIndexed { i, t ->
-                ToggleSymbol(checked = i == trackIndex, onCheckedChange = { trackIndex = i }) {
+                ToggleSymbol(
+                    checked = selection.checked("$i") ?: (i == trackIndex),
+                    onCheckedChange = { selection.tap("$i") { trackIndex = i } },
+                    onLongClick = { selection.toggle("$i") },
+                ) {
                     // A muted track shows the muted speaker instead of its instrument (no dimmer color).
                     if (t.muted) Icon(Icons.AutoMirrored.Filled.VolumeOff, t.instrument.name)
                     else Icon(t.instrument.icon(), t.instrument.name)
@@ -313,30 +318,42 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
             IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "New track") }
         }
         if (track != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToggleSymbol(checked = track.muted, onCheckedChange = { edit(SongEdit.replace(song, trackIndex, track.copy(muted = it))) }) {
-                    Icon(if (track.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute")
+            // A long press on a track picks tracks (the shared selection); its row takes the volume's
+            // place, at one height, so nothing on the screen moves.
+            Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+                if (selection.active) SelectionRow(selection) {
+                    val picked = selection.paths.mapNotNull { it.toIntOrNull() }.toSet()
+                    if (picked.size < song.tracks.size) IconButton(onClick = {
+                        edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i !in picked }))
+                        trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
+                        selection.clear()
+                    }) { Icon(Icons.Filled.Delete, "Delete track") }
                 }
-                AppSlider(
-                    value = track.volume,
-                    onValueChange = { v -> song = SongEdit.replace(song, trackIndex, track.copy(volume = v)); changed = true },
-                    onValueChangeFinished = { player.update(song) },
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(Icons.Filled.Straighten, "Note length", Modifier.padding(end = Clearance / 2).size(20.dp))
-                listOf(1, 2, 4, 8).forEach { n ->
-                    ToggleSymbol(checked = length == n, onCheckedChange = { length = n }, modifier = Modifier.size(36.dp)) {
-                        Text("$n", color = LightGray)
+                else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ToggleSymbol(checked = track.muted, onCheckedChange = { edit(SongEdit.replace(song, trackIndex, track.copy(muted = it))) }) {
+                        Icon(if (track.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute")
                     }
+                    AppSlider(
+                        value = track.volume,
+                        onValueChange = { v -> song = SongEdit.replace(song, trackIndex, track.copy(volume = v)); changed = true },
+                        onValueChangeFinished = { player.update(song) },
+                        modifier = Modifier.weight(1f),
+                    )
                 }
-                ShownIconButton(enabled = song.tracks.size > 1, onClick = {
-                    edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i != trackIndex }))
-                    trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
-                }) { Icon(Icons.Filled.Delete, "Delete track") }
             }
-            PianoRoll(song, track, playhead, Modifier.weight(1f)) { step, pitch ->
-                edit(SongEdit.toggle(song, trackIndex, step, pitch, length))
-            }
+            PianoRoll(
+                song, track, playhead, Modifier.weight(1f),
+                onTap = { step, pitch -> edit(SongEdit.toggle(song, trackIndex, step, pitch, 1)) },
+                // A long press pulled sideways sets the note's length; the whole pull is one undo step.
+                onStretch = { step, pitch, to ->
+                    val from = stretchFrom ?: song.also { stretchFrom = it }
+                    song = SongEdit.stretch(from, trackIndex, step, pitch, to)
+                },
+                onStretchEnd = {
+                    stretchFrom?.let { from -> val next = song; song = from; edit(next) }
+                    stretchFrom = null
+                },
+            )
         }
     }
 
@@ -366,7 +383,12 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
 }
 
 @Composable
-private fun PianoRoll(song: Song, track: Track, playhead: Double?, modifier: Modifier, onTap: (step: Int, pitch: Int) -> Unit) {
+private fun PianoRoll(
+    song: Song, track: Track, playhead: Double?, modifier: Modifier,
+    onTap: (step: Int, pitch: Int) -> Unit,
+    onStretch: (step: Int, pitch: Int, to: Int) -> Unit,
+    onStretchEnd: () -> Unit,
+) {
     val drums = track.instrument == Instrument.DRUMS
     val rows: List<Int> = if (drums) Drum.entries.map { it.pitch }.reversed() else (HIGHEST downTo LOWEST).toList()
     val cell = 28.dp
@@ -402,6 +424,20 @@ private fun PianoRoll(song: Song, track: Track, playhead: Double?, modifier: Mod
                                 val step = (o.x / cellPx).toInt()
                                 val row = (o.y / cellPx).toInt()
                                 if (step in 0 until song.steps && row in rows.indices) onTap(step, rows[row])
+                            }
+                        }
+                        .pointerInput(song.steps, rows) {
+                            var from: Offset? = null
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = { from = it },
+                                onDragEnd = { from = null; onStretchEnd() },
+                                onDragCancel = { from = null; onStretchEnd() },
+                            ) { change, _ ->
+                                change.consume()
+                                val o = from ?: return@detectDragGesturesAfterLongPress
+                                val step = (o.x / cellPx).toInt()
+                                val row = (o.y / cellPx).toInt()
+                                if (step in 0 until song.steps && row in rows.indices) onStretch(step, rows[row], (change.position.x / cellPx).toInt())
                             }
                         }
                 ) {

@@ -1,5 +1,9 @@
 package dev.nguekwang.vnitas.ui.common
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.automirrored.filled.*
@@ -342,15 +346,38 @@ fun ShownIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled:
 
 /**
  * A symbol that is on or off, such as the chosen tool: the chosen one sits on a #666666 pill (the
- * same round shape as the other toggles), the others are bare. Both stay #F3F3F3.
+ * same round shape as the other toggles), the others are bare. Both stay #F3F3F3. With
+ * [onLongClick], a long press calls it in place of the tap (to start the shared selection).
  */
 @Composable
-fun ToggleSymbol(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun ToggleSymbol(
+    checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit,
+) {
+    val held by androidx.compose.runtime.rememberUpdatedState(onLongClick)
+    val long = if (onLongClick == null) Modifier else Modifier.pointerInput(Unit) {
+        val first = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = first)
+            val lifted = try {
+                withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(first) }
+                true
+            } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) { false }
+            if (!lifted) {
+                held?.invoke()
+                // The rest of this press is taken, so lifting the finger does not also tap.
+                do {
+                    val e = awaitPointerEvent(first)
+                    e.changes.forEach { it.consume() }
+                } while (e.changes.any { it.pressed })
+            }
+        }
+    }
     androidx.compose.material3.IconToggleButton(
         checked = checked, onCheckedChange = onCheckedChange,
         // The pill is drawn smaller than what is touched, so two of them, or one and its
         // neighbor, never nearly touch (AGENTS.md).
-        modifier = modifier.then(if (checked) Modifier.drawBehind {
+        modifier = modifier.then(long).then(if (checked) Modifier.drawBehind {
             val gap = (Clearance / 2).toPx()
             val pill = androidx.compose.ui.geometry.Size(size.width - 2 * gap, size.height - 2 * gap)
             drawRoundRect(
