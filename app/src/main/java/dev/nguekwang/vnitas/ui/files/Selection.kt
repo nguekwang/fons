@@ -1,6 +1,7 @@
 package dev.nguekwang.vnitas.ui.files
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
@@ -31,8 +32,8 @@ import dev.nguekwang.vnitas.ui.Actions
 
 /**
  * The rows picked in a list, the same in every list of the app (owner, 2027-01-02, like Gmail): a
- * long press starts it, then a tap picks or drops a row. While it is open the rows show check boxes
- * and [SelectionRow] shows. [paths] holds each picked row's key (a file's path, a work's id).
+ * long press starts it, then a tap picks or drops a row. While it is open the picked rows sit on the #666666 fill
+ * (no check box: owner, 2027-01-02) and [SelectionRow] shows. [paths] holds each picked row's key (a file's path, a work's id).
  */
 @Stable
 class Selection(initial: Set<String> = emptySet()) {
@@ -45,9 +46,13 @@ class Selection(initial: Set<String> = emptySet()) {
 
     /** A row's tap: picks or drops it while a selection is open, otherwise [open]. */
     fun tap(path: String, open: () -> Unit) = if (active) toggle(path) else open()
-    /** A row's check box: shown only while a selection is open. */
+    /** Whether a row is picked; null while no selection is open. */
     fun checked(path: String): Boolean? = if (active) path in paths else null
 }
+
+/** A picked tile of a grid: drawn smaller, inside a round #666666 frame. The rows of a list use ListRow's fill. */
+fun Modifier.picked(on: Boolean?): Modifier =
+    if (on == true) background(dev.nguekwang.vnitas.ui.theme.DarkGray, androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).padding(8.dp) else this
 
 @Composable
 fun rememberSelection(initial: Set<String> = emptySet()): Selection = remember { Selection(initial) }

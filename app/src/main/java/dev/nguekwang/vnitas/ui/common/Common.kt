@@ -139,7 +139,7 @@ fun androidx.compose.foundation.layout.BoxScope.RowProgress(progress: Float?) {
  * The one list row of the file lists: a 48 dp picture on the left (a check mark on it when
  * [selected]), the name and a small grey line under it, then [trailing]. [quiet] drops the
  * press ripple and the vibration on a long press. While a selection is open ([checked] is not
- * null), every row shows its check box on the left (owner, 2027-01-01).
+ * null), only the picked rows sit on the #666666 fill; there is no check box (owner, 2027-01-02).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -160,13 +160,12 @@ fun ListRow(
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-      if (checked != null) androidx.compose.material3.Checkbox(checked, onCheckedChange = { onClick() }, Modifier.padding(start = 8.dp))
       Row(
         Modifier
             .weight(1f)
             // Round corners on the selected row's #666666 box too (AGENTS.md).
             .clip(MaterialTheme.shapes.extraSmall)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .background(if (checked ?: selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
             .then(click)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

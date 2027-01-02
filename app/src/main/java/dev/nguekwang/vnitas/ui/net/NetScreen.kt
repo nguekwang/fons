@@ -21,11 +21,10 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FilterList
@@ -34,6 +33,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Videocam
@@ -311,7 +311,7 @@ fun NetContent(
             // Select all takes what the filter shows, without what is saved already or on its way.
             val free = shown.filter { it.id !in saved && it.id !in running }.map { it.id }
             val full = free.isNotEmpty() && picked.containsAll(free)
-            IconButton(onClick = { selection.set(if (full) emptySet() else picked + free) }) { Icon(box(full), "Select all") }
+            IconButton(onClick = { selection.set(if (full) emptySet() else picked + free) }) { Icon(if (full) Icons.Filled.Deselect else Icons.Filled.SelectAll, "Select all") }
             Text("${shown.size} / ${all.size}", Modifier.weight(1f))
             SortButton(sort) { sort = it }
             ToggleSymbol(showFilter, { showFilter = it }) { Icon(Icons.Filled.FilterList, "Filter") }
@@ -374,8 +374,6 @@ private fun Reading() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
 
 @Composable
 private fun Nothing() = Text("\u2205", Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-
-private fun box(on: Boolean): ImageVector = if (on) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank
 
 @Composable
 private fun BottomRow(content: @Composable RowScope.() -> Unit) = Row(
