@@ -302,15 +302,7 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
 
-        // Tracks: a long press picks them (the shared selection), to delete all but one.
-        SelectionRow(selection) {
-            val picked = selection.paths.mapNotNull { it.toIntOrNull() }.toSet()
-            if (picked.size < song.tracks.size) IconButton(onClick = {
-                edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i !in picked }))
-                trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
-                selection.clear()
-            }) { Icon(Icons.Filled.Delete, "Delete track") }
-        }
+        // Tracks.
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             song.tracks.forEachIndexed { i, t ->
                 ToggleSymbol(
@@ -326,16 +318,28 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
             IconButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "New track") }
         }
         if (track != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ToggleSymbol(checked = track.muted, onCheckedChange = { edit(SongEdit.replace(song, trackIndex, track.copy(muted = it))) }) {
-                    Icon(if (track.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute")
+            // A long press on a track picks tracks (the shared selection); its row takes the volume's
+            // place, at one height, so nothing on the screen moves.
+            Box(Modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+                if (selection.active) SelectionRow(selection) {
+                    val picked = selection.paths.mapNotNull { it.toIntOrNull() }.toSet()
+                    if (picked.size < song.tracks.size) IconButton(onClick = {
+                        edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i !in picked }))
+                        trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
+                        selection.clear()
+                    }) { Icon(Icons.Filled.Delete, "Delete track") }
                 }
-                AppSlider(
-                    value = track.volume,
-                    onValueChange = { v -> song = SongEdit.replace(song, trackIndex, track.copy(volume = v)); changed = true },
-                    onValueChangeFinished = { player.update(song) },
-                    modifier = Modifier.weight(1f),
-                )
+                else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ToggleSymbol(checked = track.muted, onCheckedChange = { edit(SongEdit.replace(song, trackIndex, track.copy(muted = it))) }) {
+                        Icon(if (track.muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp, "Mute")
+                    }
+                    AppSlider(
+                        value = track.volume,
+                        onValueChange = { v -> song = SongEdit.replace(song, trackIndex, track.copy(volume = v)); changed = true },
+                        onValueChangeFinished = { player.update(song) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             PianoRoll(
                 song, track, playhead, Modifier.weight(1f),
