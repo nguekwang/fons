@@ -102,6 +102,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import kotlin.math.atan2
+import kotlin.math.hypot
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -273,9 +277,9 @@ class ImageEditorState(width: Int, height: Int, layers: List<Layer>) {
 
 /**
  * The image editor: draw on a blank canvas or a photo with layers. It opens choosing: a finger
- * on a part (a layer; every line, rectangle, oval and text is its own) takes it and moves it, two
- * fingers size and turn it. A tool's symbol starts editing: one finger draws with the tool, two
- * fingers zoom and move the view, and going back returns to choosing. Text is typed into a box
+ * on a part (a layer; every line, rectangle, oval and text is its own) takes it and moves it, a
+ * corner of its frame sizes and turns it. A tool's symbol starts editing: one finger draws with the
+ * tool, and going back returns to choosing. Two fingers always zoom and move the view. Text is typed into a box
  * on the picture, and the crop frame is dragged by its edges and corners. Leaving the screen
  * (back while choosing) saves the work.
  */
@@ -512,6 +516,8 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
 
+        // Around all that is drawn on the chosen part; only looked for while choosing.
+        val partFrame by rememberUpdatedState(remember(s.active, s.tick, tool == null) { if (tool == null) ImageOps.bounds(s.layer.bitmap) else null })
         // The canvas.
         Box(
             Modifier.weight(1f).fillMaxWidth().background(Ground).clipToBounds().onSizeChanged { view = it }
@@ -528,28 +534,44 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                         val cropStart = cropRect
                         var grip: CropGrip? = null
                         if (tool == null) {
-                            // Choosing: the topmost part under the finger is taken; one finger moves it,
-                            // two size and turn it around the point between them.
-                            s.layers.indices.reversed().firstOrNull { s.layers[it].visible && ImageOps.covers(s.layers[it].bitmap, start.x, start.y) }
-                                ?.let { s.active = it }
+                            // Choosing: a finger on a corner of the chosen part's frame sizes and turns it
+                            // around its middle; elsewhere the topmost part under the finger is taken
+                            // and moved. Two fingers zoom and move the view, as with every tool.
+                            val frame = partFrame
+                            val corner = frame?.let { CropFrame.grip(it, start.x, start.y, 24.dp.toPx() / (baseScale() * zoom)) }
+                                ?.takeIf { (it.left || it.right) && (it.top || it.bottom) } != null
+                            val hit = if (corner) null else s.layers.indices.reversed()
+                                .firstOrNull { s.layers[it].visible && ImageOps.covers(s.layers[it].bitmap, start.x, start.y) }
                             val m = android.graphics.Matrix()
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val pressed = event.changes.filter { it.pressed }
                                 if (pressed.isEmpty()) break
-                                val scale = baseScale() * zoom
-                                val by = event.calculatePan()
-                                m.postTranslate(by.x / scale, by.y / scale)
                                 if (pressed.size >= 2) {
-                                    val c = toCanvas(event.calculateCentroid())
-                                    val z = event.calculateZoom()
-                                    m.postScale(z, z, c.x, c.y)
-                                    m.postRotate(event.calculateRotation(), c.x, c.y)
-                                    moved = true
-                                } else if ((pressed[0].position - down.position).getDistance() > 8f) moved = true
-                                if (moved) partMove = android.graphics.Matrix(m)
+                                    multi = true
+                                    partMove = null
+                                    zoom = (zoom * event.calculateZoom()).coerceIn(0.2f, 20f)
+                                    pan += event.calculatePan()
+                                } else if (!multi) {
+                                    if (!moved && (pressed[0].position - down.position).getDistance() > 8f) {
+                                        moved = true
+                                        hit?.let { s.active = it }
+                                    }
+                                    val p = toCanvas(pressed[0].position)
+                                    if (corner && frame != null) {
+                                        val cx = frame.centerX()
+                                        val cy = frame.centerY()
+                                        val z = hypot(p.x - cx, p.y - cy) / hypot(start.x - cx, start.y - cy).coerceAtLeast(1f)
+                                        val turn = Math.toDegrees((atan2(p.y - cy, p.x - cx) - atan2(start.y - cy, start.x - cx)).toDouble()).toFloat()
+                                        m.setScale(z, z, cx, cy)
+                                        // A few degrees off is a hand that meant to size only.
+                                        if (abs((turn + 540f) % 360f - 180f) > 5f) m.postRotate(turn, cx, cy)
+                                    } else m.setTranslate(p.x - start.x, p.y - start.y)
+                                    if (moved) partMove = android.graphics.Matrix(m)
+                                }
                                 event.changes.forEach { it.consume() }
                             }
+                            if (!multi && !moved) hit?.let { s.active = it }
                             partMove?.let { s.movePart(it) }
                             partMove = null
                             return@awaitEachGesture
@@ -617,8 +639,6 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                     }
                 },
         ) {
-            // Around all that is drawn on the chosen part; only looked for while choosing.
-            val partFrame = remember(s.active, s.tick, tool == null) { if (tool == null) ImageOps.bounds(s.layer.bitmap) else null }
             Canvas(Modifier.fillMaxSize()) {
                 s.tick // redraw when pixels change
                 val scale = baseScale() * zoom
@@ -639,10 +659,13 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                         drawImage(l.bitmap.asImageBitmap(), alpha = l.opacity, colorFilter = if (i == s.active) adjust else null)
                         // The chosen part's frame, light on dark so that it shows on any picture.
                         if (chosen) partFrame?.let { r ->
-                            for ((color, line) in listOf(DarkGray to 4.dp, LightGray to 2.dp)) drawRoundRect(
-                                color, Offset(r.left, r.top), Size(r.width(), r.height()),
-                                CornerRadius(4.dp.toPx() / scale), style = Stroke(width = line.toPx() / scale),
-                            )
+                            for ((color, line, handle) in listOf(Triple(DarkGray, 4.dp, 8.dp), Triple(LightGray, 2.dp, 6.dp))) {
+                                drawRoundRect(
+                                    color, Offset(r.left, r.top), Size(r.width(), r.height()),
+                                    CornerRadius(4.dp.toPx() / scale), style = Stroke(width = line.toPx() / scale),
+                                )
+                                corners(r, color, handle.toPx() / scale, scale)
+                            }
                         }
                         if (m != null) native.restore()
                     }
@@ -663,13 +686,9 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                     // The crop frame: a line with a handle at each corner, light on dark so that it
                     // shows on any picture.
                     cropRect?.takeIf { tool == ImageTool.CROP }?.let { r ->
-                        val arm = min(20.dp.toPx() / scale, min(r.width(), r.height()) / 3)
                         for ((color, line, handle) in listOf(Triple(DarkGray, 4.dp, 8.dp), Triple(LightGray, 2.dp, 6.dp))) {
                             drawRect(color, Offset(r.left, r.top), Size(r.width(), r.height()), style = Stroke(width = line.toPx() / scale))
-                            for ((x, dx) in listOf(r.left to arm, r.right to -arm)) for ((y, dy) in listOf(r.top to arm, r.bottom to -arm)) {
-                                drawLine(color, Offset(x, y), Offset(x + dx, y), strokeWidth = handle.toPx() / scale, cap = StrokeCap.Square)
-                                drawLine(color, Offset(x, y), Offset(x, y + dy), strokeWidth = handle.toPx() / scale, cap = StrokeCap.Square)
-                            }
+                            corners(r, color, handle.toPx() / scale, scale)
                         }
                     }
                 }
@@ -921,4 +940,13 @@ fun ColorDialog(initial: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
         confirmButton = { OkButton(onClick = { onPick(current) }) },
         dismissButton = { CancelButton(onDismiss) },
     )
+}
+
+/** The handle at each corner of a frame: where a finger takes it. */
+private fun DrawScope.corners(r: android.graphics.RectF, color: Color, width: Float, scale: Float) {
+    val arm = min(20.dp.toPx() / scale, min(r.width(), r.height()) / 3)
+    for ((x, dx) in listOf(r.left to arm, r.right to -arm)) for ((y, dy) in listOf(r.top to arm, r.bottom to -arm)) {
+        drawLine(color, Offset(x, y), Offset(x + dx, y), strokeWidth = width, cap = StrokeCap.Square)
+        drawLine(color, Offset(x, y), Offset(x, y + dy), strokeWidth = width, cap = StrokeCap.Square)
+    }
 }
