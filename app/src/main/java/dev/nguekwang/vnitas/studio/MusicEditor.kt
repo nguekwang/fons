@@ -5,7 +5,6 @@ import dev.nguekwang.vnitas.ui.common.PlayIcon
 import dev.nguekwang.vnitas.ui.common.EditorBar
 import dev.nguekwang.vnitas.ui.common.ExportButton
 import dev.nguekwang.vnitas.ui.common.ToggleSymbol
-import dev.nguekwang.vnitas.ui.common.ShownIconButton
 import android.graphics.Bitmap
 import android.content.Context
 import android.net.Uri
@@ -65,7 +64,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import dev.nguekwang.vnitas.ui.common.AppSlider
-import dev.nguekwang.vnitas.ui.common.Clearance
+import dev.nguekwang.vnitas.ui.files.SelectionRow
+import dev.nguekwang.vnitas.ui.files.rememberSelection
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -222,6 +222,7 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
     val undos = remember { mutableStateListOf<Song>() }
     val redos = remember { mutableStateListOf<Song>() }
     var trackIndex by remember { mutableIntStateOf(song.tracks.indexOfFirst { it.instrument != Instrument.DRUMS }.coerceAtLeast(0)) }
+    val selection = rememberSelection()
     var stretchFrom by remember { mutableStateOf<Song?>(null) }
     var playhead by remember { mutableStateOf<Double?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -301,10 +302,22 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
 
-        // Tracks.
+        // Tracks: a long press picks them (the shared selection), to delete all but one.
+        SelectionRow(selection) {
+            val picked = selection.paths.mapNotNull { it.toIntOrNull() }.toSet()
+            if (picked.size < song.tracks.size) IconButton(onClick = {
+                edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i !in picked }))
+                trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
+                selection.clear()
+            }) { Icon(Icons.Filled.Delete, "Delete track") }
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             song.tracks.forEachIndexed { i, t ->
-                ToggleSymbol(checked = i == trackIndex, onCheckedChange = { trackIndex = i }) {
+                ToggleSymbol(
+                    checked = selection.checked("$i") ?: (i == trackIndex),
+                    onCheckedChange = { selection.tap("$i") { trackIndex = i } },
+                    onLongClick = { selection.toggle("$i") },
+                ) {
                     // A muted track shows the muted speaker instead of its instrument (no dimmer color).
                     if (t.muted) Icon(Icons.AutoMirrored.Filled.VolumeOff, t.instrument.name)
                     else Icon(t.instrument.icon(), t.instrument.name)
@@ -323,10 +336,6 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
                     onValueChangeFinished = { player.update(song) },
                     modifier = Modifier.weight(1f),
                 )
-                ShownIconButton(enabled = song.tracks.size > 1, onClick = {
-                    edit(song.copy(tracks = song.tracks.filterIndexed { i, _ -> i != trackIndex }))
-                    trackIndex = trackIndex.coerceAtMost(song.tracks.size - 1)
-                }) { Icon(Icons.Filled.Delete, "Delete track") }
             }
             PianoRoll(
                 song, track, playhead, Modifier.weight(1f),
