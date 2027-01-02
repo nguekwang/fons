@@ -43,7 +43,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
+import dev.nguekwang.vnitas.ui.common.AppSlider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,13 +71,17 @@ import dev.nguekwang.vnitas.playback.AudioOutputMonitor
 import dev.nguekwang.vnitas.playback.OutputRoute
 import dev.nguekwang.vnitas.ui.Actions
 import dev.nguekwang.vnitas.ui.NowPlaying
-import dev.nguekwang.vnitas.ui.PlayerConnection
+import dev.nguekwang.vnitas.ui.common.seekTaps
+import dev.nguekwang.vnitas.ui.togglePlay
 import kotlinx.coroutines.delay
 
+/**
+ * The bar above the tabs for what plays while its player screen is away: the music, or a video
+ * swiped down (then with its [picture] in place of the cover). A tap opens the player screen.
+ */
 @UnstableApi
 @Composable
-fun MiniPlayer(now: NowPlaying, player: PlayerConnection, onOpen: () -> Unit) {
-    val controller by player.controller.collectAsState()
+fun MiniPlayer(now: NowPlaying, controller: Player?, onOpen: () -> Unit, picture: (@Composable () -> Unit)? = null) {
     var progress by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(now.mediaId, now.isPlaying, controller) {
         while (true) {
@@ -89,13 +93,13 @@ fun MiniPlayer(now: NowPlaying, player: PlayerConnection, onOpen: () -> Unit) {
     }
     Surface {
         Column {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp))
             Row(
                 Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                    if (now.artUri != null) AsyncImage(now.artUri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                Box(Modifier.height(44.dp).aspectRatio(if (picture != null) 16f / 9f else 1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                    if (picture != null) picture()
+                    else if (now.artUri != null) AsyncImage(now.artUri, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                     else Icon(Icons.Filled.Album, null)
                 }
                 Spacer(Modifier.width(10.dp))
@@ -105,11 +109,12 @@ fun MiniPlayer(now: NowPlaying, player: PlayerConnection, onOpen: () -> Unit) {
                         color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 ShownIconButton(onClick = { controller?.seekToPreviousMediaItem() }, enabled = now.hasPrevious) { Icon(Icons.Filled.SkipPrevious, "Previous") }
-                IconButton(onClick = { player.togglePlay() }) {
+                IconButton(onClick = { controller?.togglePlay() }) {
                     PlayIcon(now.playWhenReady)
                 }
                 ShownIconButton(onClick = { controller?.seekToNextMediaItem() }, enabled = now.hasNext) { Icon(Icons.Filled.SkipNext, "Next") }
             }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(2.dp))
         }
     }
 }
@@ -138,7 +143,7 @@ fun NowPlayingScreen(a: Actions) {
     }
 
     // Centered across and down (AGENTS.md).
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().seekTaps { controller }, verticalArrangement = Arrangement.Center) {
         if (now.mediaId == null) {
             EmptyState(Icons.Filled.MusicOff)
             return@Column
@@ -157,7 +162,7 @@ fun NowPlayingScreen(a: Actions) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
             Spacer(Modifier.height(8.dp))
             val dur = now.durationMs.coerceAtLeast(1)
-            Slider(
+            AppSlider(
                 value = dragging ?: (position.toFloat() / dur).coerceIn(0f, 1f),
                 onValueChange = { dragging = it },
                 // Not disabled while the length is unknown (Material would make it see-through): a seek then does nothing.

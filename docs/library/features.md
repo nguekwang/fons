@@ -37,9 +37,9 @@ What was built for each chapter of the specification, and where it lives. For ch
 
 ## 4. Video player (`ui/video/VideoPlayerActivity.kt`)
 
-List (thumbnail grid, sorting), full screen, play/pause, seek bar, 10 seconds back/forward, playback speed (player settings button; initial value in temperatio), previous/next video (the list it was opened from, as the photo viewer does; without one, the videos in the same folder by name), left/right swipe to the next or previous video (not from the seek bar), saving the playback position and resuming, keeps playing across rotation, full-screen button in landscape, subtitles (embedded in MKV and similar, and .srt/.vtt/.ass/.ssa/.ttml with the same name), display of network errors and unsupported codecs with retry.
+List (thumbnail grid, sorting), full screen, seek bar, playback speed, and no buttons to play, skip or change the video: one tap on the picture plays or pauses (the controls show while paused; while it plays only a thin time bar stays at the bottom, and dragging it seeks), a swipe to the left or right goes to the next or previous video (in the list it was opened from, as the photo viewer does; without one, the videos in the same folder by name), saving the playback position and resuming, keeps playing across rotation, full-screen button in landscape, subtitles (embedded in MKV and similar, and .srt/.vtt/.ass/.ssa/.ttml with the same name), display of network errors and unsupported codecs with retry, pinch zoom of the paused picture (1x to 5x, dragging while zoomed; playing again or another video returns to 1x; the same in the snaps' player), taps that follow each other on the left or right half skip 10 seconds back or forward each, with the sum so far (10s, 20s...) shown on that half.
 
-Shared with the photo viewer (`ui/common/Viewer.kt`): the list to move through, the thin row with the name, the details symbol (name, length, modified, size, location, in a panel under the row; the controls stay while it is open), the file menu for a B2 file (a video that was renamed, moved or deleted leaves the list and the next one plays), the waiting circle and the failure symbol, the screen staying on and the symbols going after 5 seconds while a video plays or a slideshow runs, closing when the last file of the list is gone, the zoom gestures (pinch 1x to 5x, drag while zoomed, double tap; `ui/common/Zoom.kt`, also on the videos among the snaps), and turning with the phone (the photo viewer turns only while it is open; the rest of the app stays upright).
+Shared with the photo viewer (`ui/common/Viewer.kt`): the list to move through, the thin row with the name, the details symbol (name, length, modified, size, location, in a panel under the row), the file menu for a B2 file (a video that was renamed, moved or deleted leaves the list and the next one plays), the waiting circle and the failure symbol, the screen staying on while a video is open or a slideshow runs, the symbols going when a video plays or a slideshow starts, closing when the last file of the list is gone, and turning with the phone (the photo viewer turns only while it is open; the rest of the app stays upright).
 
 ## 5. Music player
 
@@ -50,7 +50,7 @@ Shared with the photo viewer (`ui/common/Viewer.kt`): the list to move through, 
 | Background, screen off, lock screen, notification shade | Media3 `MediaLibraryService` (foreground service, type mediaPlayback) and the default media notification (art, title, artist, play/pause, previous, next) |
 | Bluetooth earphone controls | No vendor-specific SDKs. Earphone buttons arrive through AVRCP at the MediaSession as standard Android media commands (play, pause, play/pause, previous, next), and Media3 turns them into Player actions. A play button that starts the app puts the service in the foreground at once, before anything plays; Android ends the app otherwise. If nothing plays within 10 seconds, it leaves the foreground |
 | Android Auto and similar | MediaLibraryService browse tree (recent, all songs), voice search (MEDIA_PLAY_FROM_SEARCH) |
-| Mini player | Above the bottom navigation. Play/pause, previous, next |
+| Mini player | Above the bottom navigation, one for the music and the video, whichever played last (`ui/video/VideoDock.kt`). Play/pause, previous, next; a tap brings the player up from the bottom |
 
 ### 5-4. Play only while connected to Bluetooth (`playback/AudioOutput.kt`, `playback/BluetoothGate.kt`)
 
@@ -66,7 +66,7 @@ Uses ExoPlayer's focus handling (pauses for other apps' playback and incoming ca
 
 ## 6. Photo viewer (`ui/photo/`)
 
-Grid (lazy loading), all or by folder, full view, pinch zoom (1x to 5x), dragging while zoomed, double tap, left/right swipe, slideshow (4 seconds), date taken (EXIF; only the first 256 KB is read with Range), file name, size and location. Once fetched, images are shown from the on-device disk cache and not fetched from B2 again.
+Grid (lazy loading), all or by folder, full view, pinch zoom (1x to 5x), dragging while zoomed, double tap, left/right swipe, slideshow (4 seconds; it waits while a photo is zoomed), date taken (EXIF; only the first 256 KB is read with Range), file name, size and location. Once fetched, images are shown from the on-device disk cache and not fetched from B2 again.
 
 ## 7. Search and file management (in the style of Google Files)
 
@@ -83,14 +83,14 @@ Grid (lazy loading), all or by folder, full view, pinch zoom (1x to 5x), draggin
 
 ### 7-1. indago: saving from the web (0.85.0)
 
-Channels and pages on the web, for saving what they list (`ui/net/`, `net/`). The tab lists them; a tap opens one, a long press removes it. The one field at the top narrows the list while typing. Its plus (or the keyboard's go key) adds a YouTube channel by handle (`@name`), channel ID (`UC...`) or address, or the address of any page yt-dlp can read, and opens its list at once. There is no search by name. YouTube Music's artists, albums, playlists and songs work by their address too; they are read from YouTube, where they have the same ID. The channels YouTube makes for artists by itself ("{name} - Topic") list nothing there, so they show up empty.
+Channels and pages on the web, for saving what they list (`ui/net/`, `net/`). The tab lists them; a tap opens one, a long press picks them (the selection shared by every list) to remove. The one field at the top narrows the list while typing. Its plus (or the keyboard's go key) adds a YouTube channel by handle (`@name`), channel ID (`UC...`) or address, or the address of any page yt-dlp can read, and opens its list at once. There is no search by name. YouTube Music's artists, albums, playlists and songs work by their address too; they are read from YouTube, where they have the same ID. The channels YouTube makes for artists by itself ("{name} - Topic") list nothing there, so they show up empty.
 
 - Any other site: paste the address of a page, video or sound file. It opens at once, and when it holds one thing that is picked already, so only the save button is left. What works is what yt-dlp knows (about 1,750 sites, and pages with plain media on them). Not possible: sites with copy protection (DRM: Netflix, Spotify and the like), and what needs a login
 - Channel ID: YouTube's own ID of the channel (`UC...`) is looked up from whatever was typed (also the owner's from a video or playlist address), shown under the name and kept. Channels are read by it, so one that changes its handle is still found, and one added by both handle and ID stays once. Without a network it is looked up the next time the tab opens
 - A channel's videos, shorts and live streams are one list, newest first: it is the playlist of all uploads, whose address is made from the channel ID
 
 - Filter: video, short or live, title has, title has not (regular expressions, or plain text with `.*` off), minutes, date, views. The box at the top picks all that the filter shows, without what was saved before. An entry whose value the site does not give does not pass a filter on that value. YouTube's list gives dates only as an estimate
-- Save: the save button asks for the video (MP4, up to 1080p) or only its sound (M4A; an MP3, FLAC, WAV or Opus file stays what it is), to `local://net/YYYYMMDD_{channel}/` or to the same folders on B2. One after another in the background. A file for B2 is first downloaded to the app's cache, and deleted there once it is on B2. File names are the time of saving; the title and artist are written into the file
+- Save: the save button asks for the video (MP4, up to 1080p) or only its sound (M4A; an MP3, FLAC, WAV or Opus file stays what it is), to `local://net/YYYYMMDD_{channel}/` or to the same folders on B2. One after another in the background, also with the app closed: from Android 14 as a transfer the user started, which Android does not stop after a time, so a stream of some hours is saved too (older phones: ordinary background work). What waits is kept and goes on after the app or the network stopped. When all have ended a notice tells how many were saved, and which were not and why. A file for B2 is first downloaded to the app's cache, and deleted there once it is on B2. File names are the time of saving; the title and artist are written into the file
 - All of it runs on the phone: yt-dlp, Python, QuickJS and FFmpeg are packed in the app ([youtubedl-android](https://github.com/yausername/youtubedl-android), GPL-3.0; about 53 MB of the APK). The yt-dlp script is replaced by its newest official release at most once a day, checked against the release's SHA-256, because sites change and an old one stops working
 
 ### 7-2. Files on the device (0.4.0, `ui/local/LocalScreen.kt`, `data/local/`)
@@ -121,7 +121,7 @@ The list is always synced automatically every hour, and always from the whole bu
 
 ## 10. Permissions
 
-INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, FOREGROUND_SERVICE_DATA_SYNC (download and upload), POST_NOTIFICATIONS (asked at launch on Android 13 and later), WAKE_LOCK. Location and Bluetooth permissions are not requested (see [limitations.md](limitations.md) for why).
+INTERNET, ACCESS_NETWORK_STATE, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PLAYBACK, FOREGROUND_SERVICE_DATA_SYNC (download and upload), RUN_USER_INITIATED_JOBS (saves from the net, which take hours), POST_NOTIFICATIONS (asked at launch on Android 13 and later), WAKE_LOCK. Location and Bluetooth permissions are not requested (see [limitations.md](limitations.md) for why).
 
 From 0.4.0, MANAGE_EXTERNAL_STORAGE ("All files access" on Android 11 and later) and READ/WRITE_EXTERNAL_STORAGE for Android 8 to 10 (maxSdkVersion 29) were added, only for the device files screen. None of them is asked until you open that screen and press the key button. Using only the B2 screens needs no permission.
 

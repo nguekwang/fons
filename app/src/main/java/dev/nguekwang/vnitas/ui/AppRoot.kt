@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,11 +119,12 @@ fun AppRoot(
         }
 
         LaunchedEffect(Unit) { container.notices.messages.collect { snackbar.showSnackbar(it) } }
-        LaunchedEffect(wantPlayer) {
-            if (wantPlayer) {
-                openPlayer.value = false
-                nav.navigate("nowplaying") { launchSingleTop = true }
-            }
+        // After the tab asked for with it is open (a tab switch closes the screens above the tab),
+        // and like it only once the graph is there.
+        LaunchedEffect(wantPlayer, wantTab, route != null) {
+            if (!wantPlayer || wantTab != null || route == null) return@LaunchedEffect
+            openPlayer.value = false
+            nav.navigate("nowplaying") { launchSingleTop = true }
         }
 
         // The tab bar is [MainActivity]'s. Told at once (not in a LaunchedEffect), route is null in the first frame.
@@ -143,18 +145,36 @@ fun AppRoot(
         // their place free, and a full screen slides over them. So no screen changes size halfway.
         val miniHeight = remember { mutableIntStateOf(0) }
         val swipedDown = remember { mutableStateOf(false) }
-        val playing = now.mediaId != null
+        // The bar is the video's while there is one, otherwise the music's. Music that starts ends a docked video.
+        val video by container.video.now.collectAsState()
+        val docked by container.video.docked.collectAsState()
+        LaunchedEffect(now.isPlaying, docked) { if (now.isPlaying && docked) container.video.close() }
+        val playing = video != null || now.mediaId != null
         Box(Modifier.fillMaxSize()) {
             if (playing) Box(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = with(LocalDensity.current) { barHeight().toDp() })
                     .onSizeChanged { miniHeight.intValue = it.height }
                     .then(if (showBars) Modifier else Modifier.clearAndSetSemantics {}),
-            ) { MiniPlayer(now, player, onOpen = { nav.navigate("nowplaying") { launchSingleTop = true } }) }
+            ) {
+                val shown = video
+                if (shown != null) {
+                    val videoPlayer = container.video.player
+                    MiniPlayer(shown, videoPlayer, onOpen = { actions.openDockedVideo() }) {
+                        if (docked && videoPlayer != null) key(videoPlayer) { dev.nguekwang.vnitas.ui.video.DockedPicture(videoPlayer) }
+                    }
+                } else MiniPlayer(now, controller, onOpen = { nav.navigate("nowplaying") { launchSingleTop = true } })
+            }
             val under = rememberUpdatedState(barHeight() + if (playing) miniHeight.intValue else 0)
             NavHost(
                 nav, startDestination = start, modifier = Modifier.fillMaxSize(),
                 enterTransition = { if (actions.isTabSwitch(initialState, targetState)) EnterTransition.None else Slide.open },
-                exitTransition = { if (actions.isTabSwitch(initialState, targetState)) ExitTransition.None else Slide.cover },
+                exitTransition = {
+                    when {
+                        actions.isTabSwitch(initialState, targetState) -> ExitTransition.None
+                        targetState.destination.route == "nowplaying" -> Slide.stay
+                        else -> Slide.cover
+                    }
+                },
                 popEnterTransition = {
                     if (swipedDown.value || actions.isTabSwitch(initialState, targetState)) EnterTransition.None else Slide.uncover
                 },
@@ -177,10 +197,12 @@ fun AppRoot(
                 page("studio/music/{id}") { e -> dev.nguekwang.vnitas.studio.MusicEditorScreen(actions, e.arguments?.getString("id") ?: "") }
                 page("studio/video/{id}") { e -> dev.nguekwang.vnitas.studio.MovieEditorScreen(actions, e.arguments?.getString("id") ?: "") }
                 page("studio/doc/{name}") { e -> dev.nguekwang.vnitas.studio.DocEditorScreen(actions, e.arguments?.getString("name") ?: "") }
+                page("pdf?path={path}") { e -> PdfScreen(actions, e.arguments?.getString("path") ?: "") }
+                page("doc/file?path={path}") { e -> dev.nguekwang.vnitas.studio.FileDocScreen(actions, e.arguments?.getString("path") ?: "") }
                 page("search") { SearchScreen(actions) }
                 page("temperatio") { TemperatioScreen(actions) }
-                // Swiped down, it slides away to the screen it was opened from; the music plays on in the mini player.
-                composable("nowplaying") { e ->
+                // It comes up from the bottom. Swiped down, it slides away to the screen it was opened from; the music plays on in the mini player.
+                composable("nowplaying", enterTransition = { Slide.up }) { e ->
                     LaunchedEffect(e.id) { swipedDown.value = false }
                     SwipeDownToClose(onSwipe = {
                         // A second swipe while it slides away must not close the screen under it too.
@@ -237,7 +259,7 @@ fun AppRoot(
 
 /** Whether the tab bar and the mini player show under the screen [route]: not under a viewer, the player or an editor. */
 private fun hasBar(route: String) =
-    !route.startsWith("photo/") && route != "nowplaying" && route != "snaps" && !route.startsWith("studio/")
+    !route.startsWith("photo/") && route != "nowplaying" && route != "snaps" && !route.startsWith("studio/") && !route.startsWith("doc/") && !route.startsWith("pdf?")
 
 /**
  * One screen on solid ground: two screens overlap while they move. With [bar] it ends [under]

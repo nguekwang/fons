@@ -46,9 +46,6 @@ import dev.nguekwang.vnitas.Snaps
 import dev.nguekwang.vnitas.AppContainer
 import dev.nguekwang.vnitas.playback.HostPlayback
 import dev.nguekwang.vnitas.ui.common.StepBar
-import dev.nguekwang.vnitas.ui.common.swipeSideways
-import dev.nguekwang.vnitas.ui.common.Zoom
-import dev.nguekwang.vnitas.ui.common.zoomGestures
 import dev.nguekwang.vnitas.ui.common.ViewerBar
 import dev.nguekwang.vnitas.ui.photo.ZoomableImage
 import dev.nguekwang.vnitas.ui.theme.Ground
@@ -63,8 +60,8 @@ import kotlinx.coroutines.launch
  * The snaps taken on the fons tab, shown inside the horrea tab with the same viewer as horrea's
  * photos and videos (owner, 2027-01-01: one viewer; opening content from fons switches the tab).
  * The newest snap first. Photos zoom like horrea's photos; videos and audio play in the same
- * player as horrea's videos. Swipe left or right for the next or previous snap; the player's
- * previous and next buttons move between the videos and audio and the screen follows them.
+ * player as horrea's videos. Swipe left or right for the next or previous snap; when the player
+ * itself moves on to the next video or audio the screen follows it.
  * Back returns to the fons tab ([onBack]).
  */
 @UnstableApi
@@ -92,11 +89,10 @@ fun SnapsScreen(c: AppContainer, onBack: () -> Unit) {
         player.setPlaybackSpeed(state.speed)
     }
     BackHandler(onBack = onBack)
-    val file = state.snaps.getOrNull(state.index)
 
-    Box(Modifier.fillMaxSize().background(Ground).swipeSideways(enabled = !state.zoomed, own = { state.onTimeBar(it) }) { state.show(state.index + it) }
-        // A video zooms with the gestures of a photo; the photo has them itself (ZoomableImage).
-        .then(if (file == null || Snaps.isPhoto(file)) Modifier else Modifier.zoomGestures(Unit, state.zoom, own = { state.onTimeBar(it) }) { state.zoomed = it })) {
+    val file = state.snaps.getOrNull(state.index)
+    // Over a photo the swipe is seen here; over a video or audio the player sees it (and leaves its time bar alone).
+    Box(Modifier.fillMaxSize().background(Ground).swipe(enabled = !state.zoomed && (file == null || Snaps.isPhoto(file))) { state.show(state.index + it) }) {
         if (file == null) {
             Text(stringResource(R.string.no_snaps), color = LightGray, modifier = Modifier.align(Alignment.Center))
         } else if (Snaps.isPhoto(file)) {
@@ -107,13 +103,12 @@ fun SnapsScreen(c: AppContainer, onBack: () -> Unit) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
-                    AppPlayer.view(ctx, player, onControls = { state.chrome = it }).also { state.view = it }.apply {
+                    AppPlayer.view(ctx, player, onControls = { state.chrome = it }, onZoomed = { state.zoomed = it }, onSwipe = { state.show(state.index + it) }).apply {
                         // An audio snap shows the microphone mark where the picture would be.
                         artworkDisplayMode = PlayerView.ARTWORK_DISPLAY_MODE_FIT
                         defaultArtwork = ContextCompat.getDrawable(ctx, R.drawable.ic_snap_audio)
                     }
                 },
-                update = { AppPlayer.show(it, state.zoom) },
             )
         }
         if (state.chrome || file == null) {
@@ -138,15 +133,6 @@ private class SnapsState(private val context: android.content.Context) {
     var chrome by mutableStateOf(true)
     var zoomed by mutableStateOf(false)
     var speed by mutableStateOf(1.0f)
-
-    /** The zoom of the video shown; each one starts unzoomed. */
-    val zoom = Zoom()
-
-    /** The player's picture and controls, once a video or audio snap was shown. */
-    var view: PlayerView? = null
-
-    /** A drag there moves through the video, not to the next snap. */
-    fun onTimeBar(at: Offset) = view?.let { AppPlayer.onTimeBar(it, at.y) } == true
 
     /** The videos and audio, in the order the player has them. */
     private var playable: List<File> = emptyList()
@@ -182,7 +168,6 @@ private class SnapsState(private val context: android.content.Context) {
         if (target == index) return
         index = target
         zoomed = false
-        zoom.reset()
         chrome = true
         val file = snaps[target]
         val at = playable.indexOfFirst { it.path == file.path }
@@ -199,5 +184,35 @@ private class SnapsState(private val context: android.content.Context) {
         player.stop()
         file.delete()
         reload(index)
+    }
+}
+
+/**
+ * A sideways swipe of 64 dp calls [onSwipe] with +1 (to the left: next) or -1 (to the right:
+ * previous). It looks before the photo does; a pinch or a mostly vertical drag is left to it.
+ * The player has the same swipe itself ([AppPlayer.view]).
+ */
+private fun Modifier.swipe(enabled: Boolean, onSwipe: (Int) -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
+    val limit = 64.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var total = Offset.Zero
+        var done = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.size > 1 && !done) return@awaitEachGesture
+            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
+            if (done) {
+                event.changes.forEach { it.consume() }
+            } else {
+                total += change.positionChange()
+                if (abs(total.x) > limit && abs(total.x) > 2 * abs(total.y)) {
+                    done = true
+                    event.changes.forEach { it.consume() }
+                    onSwipe(if (total.x < 0) 1 else -1)
+                }
+            }
+            if (!change.pressed) return@awaitEachGesture
+        }
     }
 }

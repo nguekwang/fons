@@ -1,12 +1,11 @@
 package dev.nguekwang.vnitas.ui.photo
 
+import dev.nguekwang.vnitas.ui.files.picked
 import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.files.SelectionBar
-import dev.nguekwang.vnitas.ui.common.Viewer
-import dev.nguekwang.vnitas.ui.common.Zoom
-import dev.nguekwang.vnitas.ui.common.zoomGestures
-import dev.nguekwang.vnitas.ui.common.TurnWithPhone
 import dev.nguekwang.vnitas.ui.common.KeepScreenOn
+import dev.nguekwang.vnitas.ui.common.TurnWithPhone
+import dev.nguekwang.vnitas.ui.common.Viewer
 import dev.nguekwang.vnitas.ui.common.ViewerChrome
 import dev.nguekwang.vnitas.ui.common.ViewerError
 import dev.nguekwang.vnitas.ui.common.ViewerLoading
@@ -172,15 +171,13 @@ fun PhotoGrid(a: Actions, query: FileQuery) {
             val f = items[i]
             // Round corners on every tile (AGENTS.md), the same as Thumbnail's.
             if (f == null) Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
-            else Box {
+            else Box(Modifier.picked(selection.checked(f.path))) {
                 Thumbnail(
                     f,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)
                         .combinedClickable(onClick = { selection.tap(f.path) { a.open(f, query, i) } }, onLongClick = { selection.toggle(f.path) }),
                     size = androidx.compose.ui.unit.Dp.Unspecified,
                 )
-                // While a selection is open, every tile shows its check box (owner, 2027-01-01).
-                selection.checked(f.path)?.let { c -> androidx.compose.material3.Checkbox(c, onCheckedChange = { selection.toggle(f.path) }, Modifier.align(Alignment.TopStart)) }
             }
         }
     }
@@ -222,17 +219,11 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
     val current = items.peek(pager.currentPage)
 
     TurnWithPhone()
-    // A running slideshow is like a playing video: the screen stays on and the symbols go after a while.
+    // The screen stays on while the slideshow runs, as it does over a video.
     KeepScreenOn(slideshow)
-    var info by remember { mutableStateOf(false) }
-    LaunchedEffect(slideshow, chrome, info) {
-        if (slideshow && chrome && !info) {
-            delay(Viewer.CHROME_MILLIS.toLong())
-            chrome = false
-        }
-    }
-    LaunchedEffect(slideshow, pager.currentPage) {
-        if (!slideshow) return@LaunchedEffect
+    // A zoomed photo stays: the slideshow goes on when it is back at 1x.
+    LaunchedEffect(slideshow, zoomed, pager.currentPage) {
+        if (!slideshow || zoomed) return@LaunchedEffect
         delay(4000)
         if (pager.currentPage < items.itemCount - 1) pager.animateScrollToPage(pager.currentPage + 1) else slideshow = false
     }
@@ -243,8 +234,9 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
             if (f == null) ViewerLoading()
             else ZoomableImage(Thumb(f), f.name, f.path, onTap = { chrome = !chrome }, onZoomChanged = { if (page == pager.currentPage) zoomed = it })
         }
-        ViewerChrome(a, current, chrome, onInfo = { info = it }) {
-            IconButton(onClick = { slideshow = !slideshow }) {
+        ViewerChrome(a, current, chrome) {
+            // A slideshow that starts is like a video that plays: the symbols go.
+            IconButton(onClick = { slideshow = !slideshow; if (slideshow) chrome = false }) {
                 Icon(if (slideshow) Icons.Filled.Pause else Icons.Filled.Slideshow, "Slideshow", tint = LightGray)
             }
         }
@@ -252,14 +244,48 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
 }
 
 /**
- * A photo with the zoom gestures of [zoomGestures]. Used for the
+ * Pinch to zoom (1x to 5x), drag to pan while zoomed, double tap to toggle zoom. Used for the
  * photos in horrea and the snaps opened from the fons tab. [model] is what Coil loads.
  */
 @Composable
 fun ZoomableImage(model: Any, description: String, key: Any, onTap: () -> Unit, onZoomChanged: (Boolean) -> Unit) {
-    val zoom = remember(key) { Zoom() }
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
     Box(
-        Modifier.fillMaxSize().zoomGestures(key, zoom, onTap = onTap, onZoomChanged = onZoomChanged),
+        Modifier.fillMaxSize()
+            .pointerInput(key) {
+                detectTapGestures(
+                    onTap = { onTap() },
+                    onDoubleTap = { tap ->
+                        if (scale > 1f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        } else {
+                            scale = 2.5f
+                            offset = (Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f
+                        }
+                        onZoomChanged(scale > 1f)
+                    },
+                )
+            }
+            .pointerInput(key) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.size > 1 || scale > 1f) {
+                            scale = (scale * event.calculateZoom()).coerceIn(1f, 5f)
+                            val maxX = size.width * (scale - 1) / 2f
+                            val maxY = size.height * (scale - 1) / 2f
+                            val o = offset + event.calculatePan()
+                            offset = Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
+                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (scale <= 1f) offset = Offset.Zero
+                    onZoomChanged(scale > 1f)
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         SubcomposeAsyncImage(
@@ -267,10 +293,10 @@ fun ZoomableImage(model: Any, description: String, key: Any, onTap: () -> Unit, 
             contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = zoom.scale
-                scaleY = zoom.scale
-                translationX = zoom.offset.x
-                translationY = zoom.offset.y
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
             },
             loading = { ViewerLoading() },
             error = { ViewerError(Icons.Filled.BrokenImage, "This photo cannot be shown") },

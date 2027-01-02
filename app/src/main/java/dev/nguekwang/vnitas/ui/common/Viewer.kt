@@ -61,9 +61,6 @@ import dev.nguekwang.vnitas.ui.theme.LightGray
  */
 @UnstableApi
 object Viewer {
-    /** How long the symbols stay over something that plays by itself (a video, a slideshow) before they go. */
-    const val CHROME_MILLIS = 5000
-
     /**
      * The list a viewer moves through and where the file at [path] is in it: the list it was
      * opened from ([queryId] of [QueryHolder], [index]), so next and previous follow what was on
@@ -89,7 +86,7 @@ object Viewer {
 /**
  * Everything over the picture of a viewer while its symbols show ([shown]): the thin row with
  * the file's title, the viewer's [own] symbols, then details and the file menu, the same for a photo and
- * a video. The details open under the row; [onInfo] hears when. The menu's actions are B2's: a
+ * a video. The details open under the row. The menu's actions are B2's: a
  * file of this phone is managed in local://. [onChanged] runs after the menu renamed, moved or
  * deleted the file.
  */
@@ -99,7 +96,6 @@ fun ViewerChrome(
     a: Actions,
     file: MediaFile?,
     shown: Boolean,
-    onInfo: (Boolean) -> Unit = {},
     onChanged: () -> Unit = {},
     own: @Composable RowScope.() -> Unit = {},
 ) {
@@ -110,7 +106,7 @@ fun ViewerChrome(
             ViewerBar(file?.displayTitle ?: "") {
                 own()
                 if (file != null) {
-                    IconButton(onClick = { info = !info; onInfo(info) }) { Icon(Icons.Filled.Info, "Details", tint = LightGray) }
+                    IconButton(onClick = { info = !info }) { Icon(Icons.Filled.Info, "Details", tint = LightGray) }
                     if (!LocalMedia.isLocal(file.path)) IconButton(onClick = { menuFor = file.path }) { Icon(Icons.Filled.MoreVert, "Other", tint = LightGray) }
                 }
             }

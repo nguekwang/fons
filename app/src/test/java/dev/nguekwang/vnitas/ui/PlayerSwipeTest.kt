@@ -39,6 +39,15 @@ class PlayerSwipeTest {
 
     private fun settle() = repeat(20) { step(100); Thread.sleep(20) }
 
+    /**
+     * Ends a test with no frame left waiting: a frame still asked for when the test ends is lost with
+     * the test's queue, Compose goes on waiting for it, and the screen of the next test never changes.
+     */
+    private fun close(controller: org.robolectric.android.controller.ActivityController<FragmentActivity>) {
+        controller.pause().stop().destroy()
+        settle()
+    }
+
     private fun swipe(view: View, dp: Int) {
         val x = view.width / 2f
         val y = view.height * 0.4f
@@ -52,6 +61,30 @@ class PlayerSwipeTest {
         for (i in 1..10) send(MotionEvent.ACTION_MOVE, y + (end - y) * i / 10)
         send(MotionEvent.ACTION_UP, end)
         settle()
+    }
+
+    /** The notification's tap asks for horrea and the player at once, maybe from another tab. */
+    @Test fun opensOverATabAskedForWithIt() {
+        val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
+        val openPlayer = MutableStateFlow(false)
+        val openTab = MutableStateFlow<String?>(null)
+        var bar = true
+        controller.get().setContent {
+            val context = LocalContext.current
+            val app = context.applicationContext as App
+            val player = remember { PlayerConnection(context) }
+            AppRoot(
+                app.container, player, openPlayer, MutableStateFlow(null), openTab = openTab,
+                onScreen = { _, shown -> bar = shown }, start = "temperatio",
+            )
+        }
+        settle()
+        openPlayer.value = true
+        openTab.value = "HORREA"
+        settle()
+        assertEquals("tabs with the player open", false, bar)
+        assertEquals("the request is taken", false, openPlayer.value)
+        close(controller)
     }
 
     @Test fun onlyALongSwipeDownCloses() {
@@ -76,6 +109,6 @@ class PlayerSwipeTest {
         assertEquals("tabs after a swipe up", false, bar)
         swipe(view, 250)
         assertEquals("tabs after a swipe down", true, bar)
-        controller.pause().stop().destroy()
+        close(controller)
     }
 }

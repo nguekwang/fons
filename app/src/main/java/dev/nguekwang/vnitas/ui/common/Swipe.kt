@@ -1,10 +1,17 @@
 package dev.nguekwang.vnitas.ui.common
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.media3.common.Player
+import dev.nguekwang.vnitas.playback.SeekTaps
+import dev.nguekwang.vnitas.playback.seekBy
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,15 +29,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.nguekwang.vnitas.ui.theme.DarkGray
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -68,26 +71,44 @@ fun SwipeToDelete(onSwipe: (() -> Unit)?, content: @Composable () -> Unit) {
 }
 
 /**
- * A full screen that goes away when it is swiped down (owner, 2027-01-01). It follows the finger;
- * let go past the limit and [onSwipe] runs, with the screen left where the finger let go so that
- * its exit slide starts there. Otherwise it goes back up.
+ * A full screen that goes away when it is swiped down (owner, 2027-01-01): the music player and
+ * the video player. It follows the finger; let go past the limit and [onSwipe] runs, with the
+ * screen left where the finger let go so that its exit slide starts there. Otherwise it goes back
+ * up. A drag that a part of the screen took (the time slider) is left to it; with [overViews] the
+ * swipe is seen first, for a screen whose content is an Android view that takes every touch.
+ * Not while [enabled] is false (a zoomed picture is moved by the finger instead).
  */
 @Composable
-fun SwipeDownToClose(onSwipe: () -> Unit, content: @Composable () -> Unit) {
+fun SwipeDownToClose(onSwipe: () -> Unit, overViews: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
     val swiped by rememberUpdatedState(onSwipe)
+    val on by rememberUpdatedState(enabled)
     var dy by remember { mutableFloatStateOf(0f) }
     val limit = with(LocalDensity.current) { 96.dp.toPx() }
+    val pass = if (overViews) PointerEventPass.Initial else PointerEventPass.Main
     Box(
         Modifier
             .fillMaxSize()
             // Outside the offset, so the finger's moves are not measured against the moving screen.
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { if (dy >= limit) swiped() else dy = 0f },
-                    onDragCancel = { dy = 0f },
-                ) { change, amount ->
-                    change.consume()
-                    dy = (dy + amount).coerceAtLeast(0f)
+            .pointerInput(pass) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
+                    var total = Offset.Zero
+                    var from: Float? = null
+                    while (true) {
+                        val event = awaitPointerEvent(pass)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        total += change.positionChange()
+                        if (from == null) {
+                            if (!on || change.isConsumed || event.changes.size > 1) break
+                            if (total.y > viewConfiguration.touchSlop && total.y > abs(total.x)) from = total.y
+                        }
+                        from?.let {
+                            event.changes.forEach { c -> c.consume() }
+                            dy = (total.y - it).coerceAtLeast(0f)
+                        }
+                    }
+                    if (dy >= limit) swiped() else dy = 0f
                 }
             }
             .offset { IntOffset(0, dy.roundToInt()) }
@@ -96,34 +117,15 @@ fun SwipeDownToClose(onSwipe: () -> Unit, content: @Composable () -> Unit) {
 }
 
 /**
- * A sideways swipe of 64 dp calls [onSwipe] with +1 (to the left: next) or -1 (to the right:
- * previous), the one way to move between the files of a viewer with a player in it (the snaps,
- * horrea's videos). It looks before the player and the photo do, so a swipe works over both; a
- * pinch, a mostly vertical drag and a drag that starts where [own] says (the time bar) are left
- * to them.
+ * [SeekTaps] on a Compose screen (the music player): taps on its left and right half move
+ * [player] in time. Taps that a symbol or the slider took are not counted.
  */
-fun Modifier.swipeSideways(enabled: Boolean, own: (Offset) -> Boolean = { false }, onSwipe: (Int) -> Unit): Modifier = if (!enabled) this else pointerInput(Unit) {
-    val limit = 64.dp.toPx()
+fun Modifier.seekTaps(player: () -> Player?): Modifier = pointerInput(Unit) {
+    val taps = SeekTaps()
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-        if (own(down.position)) return@awaitEachGesture
-        var total = Offset.Zero
-        var done = false
-        while (true) {
-            val event = awaitPointerEvent(PointerEventPass.Initial)
-            if (event.changes.size > 1 && !done) return@awaitEachGesture
-            val change = event.changes.firstOrNull { it.id == down.id } ?: return@awaitEachGesture
-            if (done) {
-                event.changes.forEach { it.consume() }
-            } else {
-                total += change.positionChange()
-                if (abs(total.x) > limit && abs(total.x) > 2 * abs(total.y)) {
-                    done = true
-                    event.changes.forEach { it.consume() }
-                    onSwipe(if (total.x < 0) 1 else -1)
-                }
-            }
-            if (!change.pressed) return@awaitEachGesture
-        }
+        awaitFirstDown()
+        val up = waitForUpOrCancellation() ?: return@awaitEachGesture
+        val ms = taps.tap(up.position.x >= size.width / 2f, up.uptimeMillis)
+        if (ms != 0L) player()?.seekBy(ms)
     }
 }
