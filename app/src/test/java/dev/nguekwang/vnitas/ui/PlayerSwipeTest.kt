@@ -54,7 +54,12 @@ class PlayerSwipeTest {
         settle()
     }
 
-    /** The notification's tap asks for horrea and the player at once, maybe from another tab. */
+    /**
+     * The notification's tap asks for horrea and the player at once, maybe from another tab.
+     * On SDK 33, alone there: a second screen test on one SDK finds a screen that no longer
+     * changes with its state (0.85.x: the swipe test below failed after this one).
+     */
+    @Config(sdk = [33])
     @Test fun opensOverATabAskedForWithIt() {
         val controller = Robolectric.buildActivity(FragmentActivity::class.java).setup()
         val openPlayer = MutableStateFlow(false)
