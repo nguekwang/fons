@@ -1,5 +1,9 @@
 package dev.nguekwang.vnitas.ui.common
 
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.automirrored.filled.*
@@ -98,13 +102,7 @@ fun FileRow(
     trailing: @Composable (() -> Unit)? = null,
     checked: Boolean? = null,
     onSwipe: (() -> Unit)? = null,
-) = SwipeToDelete(onSwipe) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // While a selection is open, every row shows its check box on the left (owner, 2027-01-01).
-        if (checked != null) androidx.compose.material3.Checkbox(checked, onCheckedChange = { onClick() }, Modifier.padding(start = 8.dp))
-        Box(Modifier.weight(1f)) { FileRowBody(file, onClick, onLongClick, selected, downloaded, progress, subtitle, trailing) }
-    }
-}
+) = SwipeToDelete(onSwipe) { FileRowBody(file, onClick, onLongClick, selected, downloaded, progress, subtitle, trailing, checked) }
 
 @Composable
 private fun FileRowBody(
@@ -116,6 +114,7 @@ private fun FileRowBody(
     progress: Float?,
     subtitle: String?,
     trailing: @Composable (() -> Unit)?,
+    checked: Boolean?,
 ) {
     ListRow(
         title = file.displayTitle,
@@ -123,6 +122,7 @@ private fun FileRowBody(
         onClick = onClick,
         onLongClick = onLongClick,
         selected = selected,
+        checked = checked,
         leading = {
             Thumbnail(file)
             RowProgress(progress)
@@ -142,7 +142,8 @@ fun androidx.compose.foundation.layout.BoxScope.RowProgress(progress: Float?) {
 /**
  * The one list row of the file lists: a 48 dp picture on the left (a check mark on it when
  * [selected]), the name and a small grey line under it, then [trailing]. [quiet] drops the
- * press ripple and the vibration on a long press.
+ * press ripple and the vibration on a long press. While a selection is open ([checked] is not
+ * null), only the picked rows sit on the #666666 fill; there is no check box (owner, 2027-01-02).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -153,6 +154,7 @@ fun ListRow(
     onLongClick: (() -> Unit)? = null,
     selected: Boolean = false,
     quiet: Boolean = false,
+    checked: Boolean? = null,
     leading: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -161,16 +163,17 @@ fun ListRow(
     } else {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     }
-    Row(
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Row(
         Modifier
-            .fillMaxWidth()
+            .weight(1f)
             // Round corners on the selected row's #666666 box too (AGENTS.md).
             .clip(MaterialTheme.shapes.extraSmall)
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
+            .background(if (checked ?: selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface)
             .then(click)
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-    ) {
+      ) {
         Box {
             leading()
             if (selected) Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.align(Alignment.TopEnd).size(18.dp))
@@ -185,6 +188,7 @@ fun ListRow(
             )
         }
         trailing()
+      }
     }
 }
 
@@ -342,15 +346,38 @@ fun ShownIconButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled:
 
 /**
  * A symbol that is on or off, such as the chosen tool: the chosen one sits on a #666666 pill (the
- * same round shape as the other toggles), the others are bare. Both stay #F3F3F3.
+ * same round shape as the other toggles), the others are bare. Both stay #F3F3F3. With
+ * [onLongClick], a long press calls it in place of the tap (to start the shared selection).
  */
 @Composable
-fun ToggleSymbol(checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun ToggleSymbol(
+    checked: Boolean, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null, content: @Composable () -> Unit,
+) {
+    val held by androidx.compose.runtime.rememberUpdatedState(onLongClick)
+    val long = if (onLongClick == null) Modifier else Modifier.pointerInput(Unit) {
+        val first = androidx.compose.ui.input.pointer.PointerEventPass.Initial
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = first)
+            val lifted = try {
+                withTimeout(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation(first) }
+                true
+            } catch (_: androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException) { false }
+            if (!lifted) {
+                held?.invoke()
+                // The rest of this press is taken, so lifting the finger does not also tap.
+                do {
+                    val e = awaitPointerEvent(first)
+                    e.changes.forEach { it.consume() }
+                } while (e.changes.any { it.pressed })
+            }
+        }
+    }
     androidx.compose.material3.IconToggleButton(
         checked = checked, onCheckedChange = onCheckedChange,
         // The pill is drawn smaller than what is touched, so two of them, or one and its
         // neighbor, never nearly touch (AGENTS.md).
-        modifier = modifier.then(if (checked) Modifier.drawBehind {
+        modifier = modifier.then(long).then(if (checked) Modifier.drawBehind {
             val gap = (Clearance / 2).toPx()
             val pill = androidx.compose.ui.geometry.Size(size.width - 2 * gap, size.height - 2 * gap)
             drawRoundRect(

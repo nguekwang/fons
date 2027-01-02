@@ -92,6 +92,17 @@ class StudioLogicTest {
         assertEquals(70f, turned.centerX(), 1f)
     }
 
+    @Test fun aPartSizedPastTheCanvasComesBack() {
+        val b = ImageOps.blank(200, 200)
+        android.graphics.Canvas(b).drawRect(20f, 40f, 120f, 60f, android.graphics.Paint().apply { color = Color.RED })
+        val layer = Layer(b)
+        layer.move(android.graphics.Matrix().apply { postScale(10f, 10f, 70f, 50f) })
+        // Wider than the canvas now: it reaches both sides.
+        assertEquals(200f, ImageOps.bounds(layer.bitmap)!!.width(), 0f)
+        layer.move(android.graphics.Matrix().apply { postScale(0.1f, 0.1f, 70f, 50f) })
+        assertEquals(RectF(20f, 40f, 120f, 60f), ImageOps.bounds(layer.bitmap)!!.apply { set(Math.round(left).toFloat(), Math.round(top).toFloat(), Math.round(right).toFloat(), Math.round(bottom).toFloat()) })
+    }
+
     @Test fun cropFrameStartsAroundEverything() {
         assertEquals(RectF(0f, 0f, 100f, 200f), CropFrame.whole(100, 200))
     }
@@ -157,6 +168,16 @@ class StudioLogicTest {
         // A tap anywhere on the note removes it.
         s = SongEdit.toggle(s, 1, 5, 60, 1)
         assertTrue(s.tracks[1].notes.isEmpty())
+    }
+
+    @Test fun stretchSetsTheLength() {
+        var s = SongEdit.stretch(Song.starter(), 1, 3, 60, 6)
+        assertEquals(listOf(Note(3, 60, 4)), s.tracks[1].notes)
+        // Pulled from inside the note, it keeps its start; it never gets shorter than one step.
+        s = SongEdit.stretch(s, 1, 5, 60, 10)
+        assertEquals(listOf(Note(3, 60, 8)), s.tracks[1].notes)
+        s = SongEdit.stretch(s, 1, 5, 60, 0)
+        assertEquals(listOf(Note(3, 60, 1)), s.tracks[1].notes)
     }
 
     @Test fun barsCutAndRepeat() {

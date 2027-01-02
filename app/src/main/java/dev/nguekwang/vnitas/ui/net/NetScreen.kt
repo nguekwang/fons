@@ -21,11 +21,10 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.FilterList
@@ -34,6 +33,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Sensors
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Videocam
@@ -77,6 +77,9 @@ import dev.nguekwang.vnitas.net.NetKind
 import dev.nguekwang.vnitas.net.NetQueue
 import dev.nguekwang.vnitas.net.NetSort
 import dev.nguekwang.vnitas.net.NetSource
+import dev.nguekwang.vnitas.ui.files.Selection
+import dev.nguekwang.vnitas.ui.files.SelectionRow
+import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.Actions
 import dev.nguekwang.vnitas.ui.common.Clearance
 import dev.nguekwang.vnitas.ui.common.AppAlertDialog
@@ -89,6 +92,7 @@ import dev.nguekwang.vnitas.ui.common.ErrorBanner
 import dev.nguekwang.vnitas.ui.common.FillButton
 import dev.nguekwang.vnitas.ui.common.ListRow
 import dev.nguekwang.vnitas.ui.common.OkButton
+import dev.nguekwang.vnitas.ui.common.ProgressLine
 import dev.nguekwang.vnitas.ui.common.RowProgress
 import dev.nguekwang.vnitas.ui.common.ThumbBox
 import dev.nguekwang.vnitas.ui.common.ToggleSymbol
@@ -198,7 +202,9 @@ fun NetSources(
     onRemove: (NetSource) -> Unit = {},
 ) {
     var text by rememberSaveable { mutableStateOf("") }
-    var removing by remember { mutableStateOf<NetSource?>(null) }
+    // Picked sources, by key (the shared selection: a long press starts it).
+    val selection = rememberSelection()
+    var removing by remember { mutableStateOf<List<NetSource>>(emptyList()) }
     val keyboard = LocalSoftwareKeyboardController.current
     // Only an address, a handle or an ID can be added; anything else just narrows the list below.
     val typed = NetSource.of(text)
@@ -220,11 +226,15 @@ fun NetSources(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).semantics { contentDescription = "Address, handle or ID" },
         )
         val own = sources.filter { s -> listOf(s.name, s.key, s.channelId.orEmpty()).any { it.contains(text.trim(), ignoreCase = true) } }
+        SelectionRow(selection) {
+            IconButton(onClick = { removing = sources.filter { it.key in selection.paths } }) { Icon(Icons.Filled.Delete, "Delete") }
+        }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(own, key = { it.key }) { s ->
                 ListRow(
                     title = s.name, subtitle = s.about,
-                    onClick = { onOpen(s) }, onLongClick = { removing = s }, quiet = true,
+                    onClick = { selection.tap(s.key) { onOpen(s) } }, onLongClick = { selection.toggle(s.key) },
+                    checked = selection.checked(s.key), quiet = true,
                     leading = {
                         Box(Modifier.size(40.dp).clip(CircleShape).background(DarkGray), contentAlignment = Alignment.Center) {
                             if (s.isChannel) Text(s.name.removePrefix("@").take(1).uppercase()) else Icon(Icons.Filled.Public, null)
@@ -234,10 +244,12 @@ fun NetSources(
             }
         }
     }
-    removing?.let { s ->
-        ConfirmDialog(Icons.Filled.Delete, s.name, { removing = null }, danger = true) {
-            removing = null
-            onRemove(s)
+    if (removing.isNotEmpty()) {
+        val gone = removing
+        ConfirmDialog(Icons.Filled.Delete, gone.singleOrNull()?.name ?: "${gone.size}", { removing = emptyList() }, danger = true) {
+            removing = emptyList()
+            selection.clear()
+            gone.forEach(onRemove)
         }
     }
 }
@@ -284,14 +296,15 @@ fun NetContent(
     var showFilter by rememberSaveable { mutableStateOf(filterOpen) }
     var audio by rememberSaveable { mutableStateOf(false) }
     var b2 by rememberSaveable { mutableStateOf(true) }
-    var picked by remember(filter) { mutableStateOf(emptySet<String>()) }
+    // Picked entries, by id (the shared selection: a long press starts it); a new filter starts with none.
+    val selection = remember(filter) { Selection() }
+    val picked = selection.paths
     var saving by remember { mutableStateOf(false) }
 
     // The only thing on a page is what was wanted.
     androidx.compose.runtime.LaunchedEffect(list.items) {
-        list.items?.singleOrNull()?.let { if (!channel && it.id !in saved && it.id !in running) picked = setOf(it.id) }
+        list.items?.singleOrNull()?.let { if (!channel && it.id !in saved && it.id !in running) selection.set(setOf(it.id)) }
     }
-    BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
     val all = list.items
     val shown = remember(all, filter, sort) { filter.apply(all.orEmpty(), sort) }
     Column(Modifier.fillMaxSize()) {
@@ -299,7 +312,7 @@ fun NetContent(
             // Select all takes what the filter shows, without what is saved already or on its way.
             val free = shown.filter { it.id !in saved && it.id !in running }.map { it.id }
             val full = free.isNotEmpty() && picked.containsAll(free)
-            IconButton(onClick = { picked = if (full) emptySet() else picked + free }) { Icon(box(full), "Select all") }
+            IconButton(onClick = { selection.set(if (full) emptySet() else picked + free) }) { Icon(if (full) Icons.Filled.Deselect else Icons.Filled.SelectAll, "Select all") }
             Text("${shown.size} / ${all.size}", Modifier.weight(1f))
             SortButton(sort) { sort = it }
             ToggleSymbol(showFilter, { showFilter = it }) { Icon(Icons.Filled.FilterList, "Filter") }
@@ -312,16 +325,15 @@ fun NetContent(
                 all == null -> item { Reading() }
                 shown.isEmpty() -> item { Nothing() }
                 else -> items(shown, key = { it.id }) { i ->
-                    NetRow(i, i.id in picked, i.id in saved, running[i.id]) {
-                        if (i.id !in running) picked = if (i.id in picked) picked - i.id else picked + i.id
-                    }
+                    // Nothing to open here: a tap only picks or drops once a long press has started.
+                    NetRow(i, selection.checked(i.id), i.id in saved, running[i.id],
+                        onClick = { if (i.id !in running) selection.tap(i.id) {} },
+                        onLongClick = { if (i.id !in running) selection.toggle(i.id) })
                 }
             }
         }
-        if (picked.isNotEmpty()) {
-            BottomRow {
-                IconButton(onClick = { picked = emptySet() }) { Icon(Icons.Filled.Close, "Clear selection") }
-                Text("${picked.size}")
+        if (selection.active) {
+            SelectionRow(selection) {
                 FillButton(onClick = { saving = true }) { Icon(Icons.Filled.Download, "Save") }
             }
         } else if (running.isNotEmpty()) {
@@ -330,6 +342,8 @@ fun NetContent(
                 Text("${running.size}")
                 IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Stop saving") }
             }
+            // How far the one being saved now has come.
+            ProgressLine(running.values.max(), Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp))
         }
     }
 
@@ -351,7 +365,7 @@ fun NetContent(
         confirmButton = {
             OkButton({
                 saving = false
-                if (onSave(list.items.orEmpty().filter { it.id in picked }, audio, b2)) picked = emptySet()
+                if (onSave(list.items.orEmpty().filter { it.id in picked }, audio, b2)) selection.clear()
             })
         },
         dismissButton = { CancelButton { saving = false } },
@@ -364,8 +378,6 @@ private fun Reading() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
 @Composable
 private fun Nothing() = Text("\u2205", Modifier.fillMaxWidth().padding(24.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 
-private fun box(on: Boolean): ImageVector = if (on) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank
-
 @Composable
 private fun BottomRow(content: @Composable RowScope.() -> Unit) = Row(
     Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -373,21 +385,16 @@ private fun BottomRow(content: @Composable RowScope.() -> Unit) = Row(
 )
 
 @Composable
-private fun NetRow(i: NetItem, picked: Boolean, saved: Boolean, progress: Float?, onClick: () -> Unit) {
+private fun NetRow(i: NetItem, checked: Boolean?, saved: Boolean, progress: Float?, onClick: () -> Unit, onLongClick: () -> Unit) {
     ListRow(
         title = i.title,
         subtitle = listOfNotNull(
             i.at?.let(Format::date), i.seconds?.let { Format.duration(it * 1000) }, i.views?.let { "%,d".format(java.util.Locale.US, it) },
         ).joinToString("  "),
-        onClick = onClick,
+        onClick = onClick, onLongClick = onLongClick, checked = checked, quiet = true,
         leading = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(box(picked), if (picked) "Picked" else "Not picked")
-                Box {
-                    ThumbBox(i.thumb, KINDS.first { it.first == i.kind }.second.first)
-                    RowProgress(progress)
-                }
-            }
+            ThumbBox(i.thumb, KINDS.first { it.first == i.kind }.second.first)
+            RowProgress(progress)
         },
     ) {
         if (saved) Icon(Icons.Filled.DownloadDone, "Saved", Modifier.size(18.dp))

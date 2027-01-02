@@ -1,5 +1,6 @@
 package dev.nguekwang.vnitas.ui.photo
 
+import dev.nguekwang.vnitas.ui.files.picked
 import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.files.SelectionBar
 import dev.nguekwang.vnitas.ui.common.ViewerBar
@@ -165,15 +166,13 @@ fun PhotoGrid(a: Actions, query: FileQuery) {
             val f = items[i]
             // Round corners on every tile (AGENTS.md), the same as Thumbnail's.
             if (f == null) Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
-            else Box {
+            else Box(Modifier.picked(selection.checked(f.path))) {
                 Thumbnail(
                     f,
                     modifier = Modifier.fillMaxWidth().aspectRatio(1f)
                         .combinedClickable(onClick = { selection.tap(f.path) { a.open(f, query, i) } }, onLongClick = { selection.toggle(f.path) }),
                     size = androidx.compose.ui.unit.Dp.Unspecified,
                 )
-                // While a selection is open, every tile shows its check box (owner, 2027-01-01).
-                selection.checked(f.path)?.let { c -> androidx.compose.material3.Checkbox(c, onCheckedChange = { selection.toggle(f.path) }, Modifier.align(Alignment.TopStart)) }
             }
         }
     }
@@ -226,8 +225,9 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
     var menuFor by remember { mutableStateOf<String?>(null) }
     val current = items.peek(pager.currentPage)
 
-    LaunchedEffect(slideshow, pager.currentPage) {
-        if (!slideshow) return@LaunchedEffect
+    // A zoomed photo stays: the slideshow goes on when it is back at 1x.
+    LaunchedEffect(slideshow, zoomed, pager.currentPage) {
+        if (!slideshow || zoomed) return@LaunchedEffect
         delay(4000)
         if (pager.currentPage < items.itemCount - 1) pager.animateScrollToPage(pager.currentPage + 1) else slideshow = false
     }

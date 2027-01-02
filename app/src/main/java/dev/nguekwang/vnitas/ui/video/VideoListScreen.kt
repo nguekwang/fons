@@ -1,5 +1,6 @@
 package dev.nguekwang.vnitas.ui.video
 
+import dev.nguekwang.vnitas.ui.files.picked
 import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.files.SelectionBar
 import dev.nguekwang.vnitas.ui.common.HorreaActions
@@ -77,10 +78,8 @@ fun VideoListScreen(a: Actions, header: HorreaHeader = { ToolRow(actions = it) }
             items(items.itemCount) { i ->
                 val f = items[i] ?: return@items
                 Column(Modifier.combinedClickable(onClick = { selection.tap(f.path) { a.openVideo(f) } }, onLongClick = { selection.toggle(f.path) })) {
-                    Box {
+                    Box(Modifier.picked(selection.checked(f.path))) {
                         Thumbnail(f, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), size = androidx.compose.ui.unit.Dp.Unspecified, corner = 10.dp)
-                        // While a selection is open, every tile shows its check box (owner, 2027-01-01).
-                        selection.checked(f.path)?.let { c -> androidx.compose.material3.Checkbox(c, onCheckedChange = { selection.toggle(f.path) }, Modifier.align(Alignment.TopStart)) }
                         progress[f.path]?.let { dev.nguekwang.vnitas.ui.common.ProgressLine(it, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp, vertical = 6.dp)) }
                     }
                     Text(f.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 4.dp))

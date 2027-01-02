@@ -135,7 +135,7 @@ private class RoomSyncStore(private val context: Context) : SyncStore {
     override suspend fun deleteFoldersOlderThan(gen: Long) = db.folders().deleteOlderThan(gen)
 }
 
-/** A worker that an app update waits for: the update would end it half-way. Every worker of the app is one. */
+/** A worker that an app update waits for: the update would end it half-way. Every worker of the app is one, but the indago saves, which hold it for their whole queue (NetQueue.drain). */
 abstract class HeldWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     final override suspend fun doWork(): Result = dev.nguekwang.vnitas.SelfUpdate.during { work() }
 
@@ -339,7 +339,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : HeldWorker(cont
 suspend fun Context.putOnB2(uri: Uri, path: String) {
     val c = container()
     val cr = contentResolver
-    // file:// comes from the device-files screen; content:// from the system file picker.
+    // file:// is a file of this phone; content:// a file of an event folder chosen by an older version.
     val size = if (uri.scheme == "file") {
         java.io.File(uri.path ?: "").let { if (it.isFile) it.length() else -1L }
     } else cr.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cur ->

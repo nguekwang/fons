@@ -97,12 +97,27 @@ class Actions(
                 val id = QueryHolder.put(query ?: FileQuery(kinds = setOf(MediaKind.IMAGE), parent = file.parent))
                 nav.navigate("photo/$id/${if (query != null) index else -1}?path=${android.net.Uri.encode(file.path)}")
             }
-            MediaKind.OTHER -> message(Notices.NO_PREVIEW)
+            // A PDF and text on this phone have viewers of their own; on B2 they have none yet.
+            MediaKind.OTHER -> when {
+                !dev.nguekwang.vnitas.data.local.LocalMedia.isLocal(file.path) -> message(Notices.NO_PREVIEW)
+                file.ext == "pdf" -> nav.navigate(pdfRoute(file.path))
+                dev.nguekwang.vnitas.studio.DocLang.known(file.name) && file.size <= dev.nguekwang.vnitas.studio.DocStore.MAX_TEXT ->
+                    nav.navigate(dev.nguekwang.vnitas.studio.fileDocRoute(file.path))
+                else -> message(Notices.NO_PREVIEW)
+            }
         }
     }
 
     fun openVideo(file: MediaFile) {
         context.startActivity(Intent(context, VideoPlayerActivity::class.java).putExtra(VideoPlayerActivity.EXTRA_PATH, file.path))
+    }
+
+    /** The bar's video: its player screen comes up from the bottom, over the screen that stays. */
+    fun openDockedVideo() {
+        context.startActivity(
+            Intent(context, VideoPlayerActivity::class.java),
+            android.app.ActivityOptions.makeCustomAnimation(context, dev.nguekwang.vnitas.R.anim.slide_up, dev.nguekwang.vnitas.R.anim.slide_stay).toBundle(),
+        )
     }
 
     /**
