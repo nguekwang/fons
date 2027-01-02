@@ -102,6 +102,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.atan2
 import kotlin.math.hypot
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -277,9 +279,11 @@ class ImageEditorState(width: Int, height: Int, layers: List<Layer>) {
 
 /**
  * The image editor: draw on a blank canvas or a photo with layers. It opens choosing: a finger
- * on a part (a layer; every line, rectangle, oval and text is its own) takes it and moves it, a
- * corner of its frame sizes and turns it. A tool's symbol starts editing: one finger draws with the
- * tool, and going back returns to choosing. Two fingers always zoom and move the view. Text is typed into a box
+ * on a part (a layer; every line, rectangle, oval and text is its own) moves it, and a tap
+ * chooses it or lets it go; the chosen part is sized and turned by two fingers or a corner of its
+ * frame. A tool's symbol starts editing: one finger draws with the tool, and going back returns to
+ * choosing. With no part chosen two fingers zoom, turn and move the view; with a tool they zoom and
+ * move it. Text is typed into a box
  * on the picture, and the crop frame is dragged by its edges and corners. Leaving the screen
  * (back while choosing) saves the work.
  */
@@ -315,12 +319,15 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
     /** The tool being edited with; null while choosing parts. */
     var tool by remember { mutableStateOf<ImageTool?>(null) }
     /** How the chosen part is being moved, sized and turned by the fingers on it, in canvas pixels. */
+    /** Whether a part is chosen: only then is it framed, sized and turned. */
+    var picked by remember { mutableStateOf(false) }
     var partMove by remember { mutableStateOf<android.graphics.Matrix?>(null) }
     var ink by remember { mutableIntStateOf(android.graphics.Color.BLACK) }
     var brushSize by remember { mutableFloatStateOf(12f) }
     var filled by remember { mutableStateOf(false) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
+    var turn by remember { mutableFloatStateOf(0f) }
     var view by remember { mutableStateOf(IntSize.Zero) }
     var dragFrom by remember { mutableStateOf<Offset?>(null) }
     var dragTo by remember { mutableStateOf<Offset?>(null) }
@@ -403,15 +410,25 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
 
     // Screen point -> canvas pixel.
     fun baseScale(): Float = if (view.width == 0) 1f else min(view.width.toFloat() / s.width, view.height.toFloat() / s.height) * 0.95f
-    fun toCanvas(p: Offset): Offset {
-        val scale = baseScale() * zoom
-        val cx = view.width / 2f + pan.x
-        val cy = view.height / 2f + pan.y
-        return Offset((p.x - cx) / scale + s.width / 2f, (p.y - cy) / scale + s.height / 2f)
+    fun turned(p: Offset, degrees: Float): Offset {
+        val a = Math.toRadians(degrees.toDouble())
+        val c = kotlin.math.cos(a).toFloat()
+        val n = kotlin.math.sin(a).toFloat()
+        return Offset(p.x * c - p.y * n, p.x * n + p.y * c)
     }
-    fun toScreen(p: Offset): Offset {
-        val scale = baseScale() * zoom
-        return Offset((p.x - s.width / 2f) * scale + view.width / 2f + pan.x, (p.y - s.height / 2f) * scale + view.height / 2f + pan.y)
+    fun toCanvas(p: Offset): Offset {
+        val d = turned(p - Offset(view.width / 2f, view.height / 2f) - pan, -turn) / (baseScale() * zoom)
+        return Offset(d.x + s.width / 2f, d.y + s.height / 2f)
+    }
+    fun toScreen(p: Offset): Offset =
+        turned(Offset(p.x - s.width / 2f, p.y - s.height / 2f) * (baseScale() * zoom), turn) + Offset(view.width / 2f, view.height / 2f) + pan
+    /** Two fingers on the view: it is sized, and turned when [turns], around the point between them, and moved. */
+    fun moveView(event: androidx.compose.ui.input.pointer.PointerEvent, turns: Boolean) {
+        val between = event.calculateCentroid()
+        val held = toCanvas(between)
+        zoom = (zoom * event.calculateZoom()).coerceIn(0.2f, 20f)
+        if (turns) turn += event.calculateRotation()
+        pan += between - toScreen(held) + event.calculatePan()
     }
 
     fun strokePaint(): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -517,7 +534,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
         }
 
         // Around all that is drawn on the chosen part; only looked for while choosing.
-        val partFrame by rememberUpdatedState(remember(s.active, s.tick, tool == null) { if (tool == null) ImageOps.bounds(s.layer.bitmap) else null })
+        val partFrame by rememberUpdatedState(remember(s.active, s.tick, tool == null && picked) { if (tool == null && picked) ImageOps.bounds(s.layer.bitmap) else null })
         // The canvas.
         Box(
             Modifier.weight(1f).fillMaxWidth().background(Ground).clipToBounds().onSizeChanged { view = it }
@@ -534,9 +551,10 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                         val cropStart = cropRect
                         var grip: CropGrip? = null
                         if (tool == null) {
-                            // Choosing: a finger on a corner of the chosen part's frame sizes and turns it
-                            // around its middle; elsewhere the topmost part under the finger is taken
-                            // and moved. Two fingers zoom and move the view, as with every tool.
+                            // Choosing: a tap takes the topmost part under the finger, or lets go of the
+                            // one it has. A finger moves a part; a corner of the chosen part's frame, or
+                            // two fingers, size and turn it. With no part chosen two fingers zoom and
+                            // move the view, as with every tool.
                             val frame = partFrame
                             val corner = frame?.let { CropFrame.grip(it, start.x, start.y, 24.dp.toPx() / (baseScale() * zoom)) }
                                 ?.takeIf { (it.left || it.right) && (it.top || it.bottom) } != null
@@ -549,13 +567,20 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                                 if (pressed.isEmpty()) break
                                 if (pressed.size >= 2) {
                                     multi = true
-                                    partMove = null
-                                    zoom = (zoom * event.calculateZoom()).coerceIn(0.2f, 20f)
-                                    pan += event.calculatePan()
-                                } else if (!multi) {
+                                    if (picked) {
+                                        val c = toCanvas(event.calculateCentroid())
+                                        val by = c - toCanvas(event.calculateCentroid() - event.calculatePan())
+                                        val z = event.calculateZoom()
+                                        m.postTranslate(by.x, by.y)
+                                        m.postScale(z, z, c.x, c.y)
+                                        m.postRotate(event.calculateRotation(), c.x, c.y)
+                                        partMove = android.graphics.Matrix(m)
+                                    } else moveView(event, turns = true)
+                                } else if (!multi && (corner || hit != null)) {
                                     if (!moved && (pressed[0].position - down.position).getDistance() > 8f) {
                                         moved = true
                                         hit?.let { s.active = it }
+                                        picked = true
                                     }
                                     val p = toCanvas(pressed[0].position)
                                     if (corner && frame != null) {
@@ -571,7 +596,13 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                                 }
                                 event.changes.forEach { it.consume() }
                             }
-                            if (!multi && !moved) hit?.let { s.active = it }
+                            if (!multi && !moved && !corner) {
+                                val again = picked && hit == s.active
+                                hit?.let { s.active = it }
+                                picked = hit != null && !again
+                            }
+                            // Nearly upright (or on its side) is meant to be: the view comes back exactly.
+                            if (multi && !picked) (Math.round(turn / 90f) * 90f).let { if (abs(turn - it) < 5f) turn = it }
                             partMove?.let { s.movePart(it) }
                             partMove = null
                             return@awaitEachGesture
@@ -605,8 +636,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                                     if (grip != null) cropRect = cropStart
                                     grip = null
                                 }
-                                zoom = (zoom * event.calculateZoom()).coerceIn(0.2f, 20f)
-                                pan += event.calculatePan()
+                                moveView(event, turns = false)
                             } else if (!multi) {
                                 val p = toCanvas(pressed[0].position)
                                 if ((p - start).getDistance() * baseScale() * zoom > 8f) moved = true
@@ -645,6 +675,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                 val adjust = if (showAdjust) ColorFilter.colorMatrix(ColorMatrix(ImageOps.adjustMatrix(brightness, contrast, saturation))) else null
                 withTransform({
                     translate(size.width / 2f + pan.x, size.height / 2f + pan.y)
+                    rotate(turn, Offset.Zero)
                     scale(scale, scale, Offset.Zero)
                     translate(-s.width / 2f, -s.height / 2f)
                 }) {
@@ -652,7 +683,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                     drawRect(DarkGray, Offset.Zero, Size(s.width.toFloat(), s.height.toFloat()))
                     s.layers.forEachIndexed { i, l ->
                         if (!l.visible) return@forEachIndexed
-                        val chosen = tool == null && i == s.active
+                        val chosen = tool == null && picked && i == s.active
                         val m = partMove.takeIf { chosen }
                         val native = drawContext.canvas.nativeCanvas
                         if (m != null) { native.save(); native.concat(m) }
@@ -708,6 +739,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                     cursorBrush = SolidColor(Color(ink)),
                     modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true)
                         .offset { IntOffset(corner.x.roundToInt() - gap.roundToPx(), corner.y.roundToInt() - gap.roundToPx()) }
+                        .graphicsLayer { rotationZ = turn; transformOrigin = TransformOrigin(0f, 0f) }
                         .border(1.dp, DarkGray, RoundedCornerShape(8.dp)).padding(gap)
                         .widthIn(min = 48.dp).focusRequester(focus),
                 )
@@ -729,6 +761,7 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                     cropRect = CropFrame.whole(s.width, s.height)
                     zoom = 1f
                     pan = Offset.Zero
+                    turn = 0f
                 })
                 else -> null
             }
