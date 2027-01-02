@@ -177,7 +177,7 @@ class DocSender(private val a: Actions, private val git: DocGit, private val sto
         a.run {
             try {
                 val text = withContext(Dispatchers.IO) { store.read(name) } ?: return@run a.message("\u26A0")
-                when (val r = git.send(name, text, overwrite)) {
+                when (val r = dev.nguekwang.vnitas.SelfUpdate.during { git.send(name, text, overwrite) }) {
                     // Sent: nothing is shown (AGENTS.md: report only failures).
                     is SendResult.Sent -> Unit
                     is SendResult.Changed -> changed = name to r.theirs

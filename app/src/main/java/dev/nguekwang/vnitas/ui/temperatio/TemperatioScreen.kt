@@ -230,7 +230,7 @@ internal fun updateText(step: SelfUpdate.Step?): String = when (step) {
     null, SelfUpdate.Step.Checking, is SelfUpdate.Step.Failed -> ""
     SelfUpdate.Step.Latest -> " latest"
     is SelfUpdate.Step.Downloading -> " \u2192 v${step.version} ${step.percent}%"
-    is SelfUpdate.Step.Waiting -> " \u2192 v${step.version} after playback or recording"
+    is SelfUpdate.Step.Waiting -> " \u2192 v${step.version} when nothing is running"
     is SelfUpdate.Step.Installing -> " \u2192 v${step.version}"
 }
 

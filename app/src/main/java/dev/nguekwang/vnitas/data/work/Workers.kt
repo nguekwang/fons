@@ -135,10 +135,17 @@ private class RoomSyncStore(private val context: Context) : SyncStore {
     override suspend fun deleteFoldersOlderThan(gen: Long) = db.folders().deleteOlderThan(gen)
 }
 
+/** A worker that an app update waits for: the update would end it half-way. Every worker of the app is one, but the indago saves, which hold it for their whole queue (NetQueue.drain). */
+abstract class HeldWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+    final override suspend fun doWork(): Result = dev.nguekwang.vnitas.SelfUpdate.during { work() }
+
+    abstract suspend fun work(): Result
+}
+
 /** Mirrors the bucket listing into Room (manual and periodic sync). */
 @UnstableApi
-class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
+class SyncWorker(context: Context, params: WorkerParameters) : HeldWorker(context, params) {
+    override suspend fun work(): Result {
         val c = applicationContext.container()
         val bucket = c.settings.current().bucket
         return try {
@@ -168,8 +175,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
 /** Reads title, artist, album, track, duration and album art of music files. */
 @UnstableApi
-class MetadataWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+class MetadataWorker(context: Context, params: WorkerParameters) : HeldWorker(context, params) {
+    override suspend fun work(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext.container()
         val dao = c.db.files()
         val sem = Semaphore(3)
@@ -226,7 +233,7 @@ class MetadataWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
 /** Downloads one file into local://remote (the same folders as on B2) for offline use. Resumes with Range. */
 @UnstableApi
-class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class DownloadWorker(context: Context, params: WorkerParameters) : HeldWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo = foreground("\u2193", 0, 0)
 
     private fun foreground(title: String, done: Long, total: Long): ForegroundInfo {
@@ -241,7 +248,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(id, n)
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun work(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext.container()
         val path = inputData.getString("path") ?: return@withContext Result.failure()
         val file = c.db.files().get(path) ?: return@withContext Result.failure()
@@ -299,7 +306,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
 /** Uploads a file picked from the device to the bucket (through the API server). */
 @UnstableApi
-class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class UploadWorker(context: Context, params: WorkerParameters) : HeldWorker(context, params) {
     override suspend fun getForegroundInfo(): ForegroundInfo {
         WorkScheduler.ensureChannel(applicationContext)
         val n = NotificationCompat.Builder(applicationContext, WorkScheduler.TRANSFER_CHANNEL)
@@ -312,7 +319,7 @@ class UploadWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(id, n)
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun work(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext.container()
         val uri = Uri.parse(inputData.getString("uri") ?: return@withContext Result.failure())
         val path = inputData.getString("path") ?: return@withContext Result.failure()

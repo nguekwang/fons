@@ -291,9 +291,11 @@ private fun MusicEditor(a: Actions, project: Project, store: ProjectStore, initi
                 busy = true
                 val s = song
                 scope.launch {
-                    val out = withContext(Dispatchers.Default) {
-                        val pcm = Synth.toPcm16(Synth.render(s))
-                        StudioOutput.write(context, StudioKind.MUSIC, "audio/wav", "wav") { Synth.writeWav(pcm, it) }
+                    val out = dev.nguekwang.vnitas.SelfUpdate.during {
+                        withContext(Dispatchers.Default) {
+                            val pcm = Synth.toPcm16(Synth.render(s))
+                            StudioOutput.write(context, StudioKind.MUSIC, "audio/wav", "wav") { Synth.writeWav(pcm, it) }
+                        }
                     }
                     busy = false
                     if (out == null) a.message("\u26A0 folder")

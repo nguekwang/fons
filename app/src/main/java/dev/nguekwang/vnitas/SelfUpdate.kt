@@ -28,6 +28,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Updates the app from the GitHub Releases of [REPO].
@@ -80,10 +81,36 @@ object SelfUpdate : DefaultLifecycleObserver {
     @Volatile private var wanted = false
 
     /**
-     * Set by the app: true while music or a video plays or the screen is recorded. Nothing of the update happens then
-     * (no install, no question from Android, no settings page); it waits for the next chance.
+     * Set by the app: true while music or a video plays, the screen is recorded or work is under way ([during]).
+     * Nothing of the update happens then (no install, no question from Android, no settings page); it waits for the next chance.
      */
     @Volatile var held: () -> Boolean = { false }
+
+    private val working = AtomicInteger()
+
+    /** True while any [during] runs. */
+    val isWorking: Boolean get() = working.get() > 0
+
+    /**
+     * Runs work that an update would cut short (a transfer, an export, a file operation): an update ends the app.
+     * The update waits until all such work is over. Every such piece of work goes through here.
+     */
+    internal inline fun <T> during(block: () -> T): T {
+        enter()
+        try {
+            return block()
+        } finally {
+            leave()
+        }
+    }
+
+    @PublishedApi internal fun enter() {
+        working.incrementAndGet()
+    }
+
+    @PublishedApi internal fun leave() {
+        if (working.decrementAndGet() == 0) idle()
+    }
 
     /** Set by the app: told why an install, or an update asked for by a tap, failed. */
     @Volatile var failed: (reason: String) -> Unit = {}

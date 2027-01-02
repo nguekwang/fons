@@ -15,7 +15,7 @@ Delete nothing without asking the user once first.
 - No server of our own: the app talks straight to B2 and GitHub.
 - Every file lives under one of three top folders: remote:// (B2), local:// (this phone) and git:// (GitHub). All the app writes on the phone goes inside the one local:// root.
 - Whatever plays goes on playing: in the background, with the screen off and in the other tabs.
-- The app updates itself to the latest release only, and never while something plays or records.
+- The app updates itself to the latest release only, and never while something plays, records or is being saved, sent or moved.
 - Caches keep to fixed limits by themselves; no control to clear them.
 - Show a failure in the app's own notice, never in an Android Toast, as one sentence that says what to do.
 - Names: the app is VNITAS; a tab is one of the bottom tabs (fons, officina, horrea, indago, temperatio), a sub tab is the row above. No older name anywhere.

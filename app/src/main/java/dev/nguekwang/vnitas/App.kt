@@ -54,8 +54,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         SelfUpdate.failed = { reason ->
             container.appScope.launch { container.history.add(HistoryEntry(AppHistory.APP, "update", ok = false, error = reason)) }
         }
-        // Nothing of the update (the install, Android's questions) while music or a video plays or the screen is recorded.
-        SelfUpdate.held = { dev.nguekwang.vnitas.playback.Playing.any || CaptureService.active != null }
+        // Nothing of the update (the install, Android's questions) while music or a video plays, the screen is recorded
+        // or work that it would cut short is under way.
+        SelfUpdate.held = { dev.nguekwang.vnitas.playback.Playing.any || CaptureService.active != null || SelfUpdate.isWorking }
         SelfUpdate.start(this)
     }
 

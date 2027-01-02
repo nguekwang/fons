@@ -228,7 +228,7 @@ private fun Browser(a: Actions, context: Context, volumes: List<Volume>, initial
         scope.launch {
             busy = 0f
             try {
-                val changed = block()
+                val changed = dev.nguekwang.vnitas.SelfUpdate.during { block() }
                 scan(context, changed)
             } catch (e: Exception) {
                 a.message(ErrorText.of(e))

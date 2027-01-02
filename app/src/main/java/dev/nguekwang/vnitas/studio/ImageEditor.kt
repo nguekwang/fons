@@ -521,9 +521,11 @@ private fun ImageEditor(a: Actions, s: ImageEditorState, project: Project, store
                 scope.launch {
                     busy = true
                     val flat = withContext(Dispatchers.Default) { ImageOps.flatten(s.width, s.height, s.layers.toList()) }
-                    val out = withContext(Dispatchers.IO) {
-                        StudioOutput.write(context, StudioKind.IMAGE, "image/png", "png") {
-                            flat.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    val out = dev.nguekwang.vnitas.SelfUpdate.during {
+                        withContext(Dispatchers.IO) {
+                            StudioOutput.write(context, StudioKind.IMAGE, "image/png", "png") {
+                                flat.compress(Bitmap.CompressFormat.PNG, 100, it)
+                            }
                         }
                     }
                     busy = false

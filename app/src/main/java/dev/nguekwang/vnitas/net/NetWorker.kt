@@ -141,6 +141,8 @@ object NetQueue {
         // Asked again after the lock is given back: one added in that moment is not left waiting.
         while (c.net.queue.value.isNotEmpty()) {
             if (!working.tryLock()) return
+            // An app update waits for the whole queue: it would end the save half-way.
+            dev.nguekwang.vnitas.SelfUpdate.enter()
             try {
                 while (true) {
                     val job = c.net.queue.value.firstOrNull() ?: break
@@ -155,6 +157,7 @@ object NetQueue {
             } finally {
                 progress.value = null
                 working.unlock()
+                dev.nguekwang.vnitas.SelfUpdate.leave()
             }
         }
         tell(app)
