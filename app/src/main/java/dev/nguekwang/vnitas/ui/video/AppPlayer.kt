@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.nguekwang.vnitas.R
 import dev.nguekwang.vnitas.ui.common.TimeText
+import dev.nguekwang.vnitas.ui.common.Zoom
 import dev.nguekwang.vnitas.ui.theme.VNITASTheme
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
@@ -91,6 +92,16 @@ object AppPlayer {
             findViewById<View>(androidx.media3.ui.R.id.exo_controller)?.let { noPureWhite(it) }
             findViewById<ComposeView>(R.id.player_time)?.setContent { VNITASTheme { PlayerTime(player) } }
         }
+
+    /** Shows the picture of [view] as far in and where [zoom] says; the controls stay as they are. */
+    fun show(view: PlayerView, zoom: Zoom) {
+        view.videoSurfaceView?.apply {
+            scaleX = zoom.scale
+            scaleY = zoom.scale
+            translationX = zoom.offset.x
+            translationY = zoom.offset.y
+        }
+    }
 
     /** Whether [y] of [view] is at its time bar while that shows: a sideways drag there moves through the video. */
     fun onTimeBar(view: PlayerView, y: Float): Boolean {

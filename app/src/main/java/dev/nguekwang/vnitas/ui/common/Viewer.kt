@@ -1,5 +1,8 @@
 package dev.nguekwang.vnitas.ui.common
 
+import android.app.Activity
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,6 +143,21 @@ fun KeepScreenOn(on: Boolean) {
     DisposableEffect(view, on) {
         view.keepScreenOn = on
         onDispose { view.keepScreenOn = false }
+    }
+}
+
+/**
+ * While a viewer in the main screen is open, the screen turns with the phone, as the video
+ * player's does; the rest of the app stays upright (portrait in the manifest).
+ */
+@Composable
+fun TurnWithPhone() {
+    var context = LocalView.current.context
+    while (context !is Activity && context is ContextWrapper) context = context.baseContext
+    val activity = context as? Activity ?: return
+    DisposableEffect(activity) {
+        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        onDispose { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
     }
 }
 

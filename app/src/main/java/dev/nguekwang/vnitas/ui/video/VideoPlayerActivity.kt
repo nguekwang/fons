@@ -6,6 +6,9 @@ import dev.nguekwang.vnitas.ui.common.ViewerChrome
 import dev.nguekwang.vnitas.ui.common.ViewerError
 import dev.nguekwang.vnitas.ui.common.ViewerLoading
 import dev.nguekwang.vnitas.ui.common.swipeSideways
+import dev.nguekwang.vnitas.ui.common.Zoom
+import dev.nguekwang.vnitas.ui.common.zoomGestures
+import androidx.compose.ui.geometry.Offset
 import dev.nguekwang.vnitas.ui.Actions
 import dev.nguekwang.vnitas.ui.PlayerConnection
 import dev.nguekwang.vnitas.core.MediaKind
@@ -81,7 +84,7 @@ import dev.nguekwang.vnitas.ui.theme.LightGray
  * come from [AppPlayer], the same as the snaps opened from the fons tab; the list it moves
  * through, the row over the picture, the details, the file menu, waiting and failing are the
  * photo viewer's ([Viewer], [ViewerChrome]). A swipe to the left or right goes to the next or
- * previous video, as in the snaps. With another app in front or the screen off the sound plays
+ * previous video, as in the snaps; pinch, drag and double tap zoom the picture, as on a photo. With another app in front or the screen off the sound plays
  * on ([ScreenPlayback]); going back stops it.
  */
 @UnstableApi
@@ -105,6 +108,10 @@ class VideoPlayerActivity : ComponentActivity() {
     /** The details are open: the controls stay until they are closed. */
     private var infoOpen by mutableStateOf(false)
     private var view: PlayerView? = null
+
+    /** The zoom of the picture, with the photo viewer's gestures; each video starts unzoomed. */
+    private val zoom = Zoom()
+    private var zoomed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -136,6 +143,8 @@ class VideoPlayerActivity : ComponentActivity() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 current = files[mediaItem?.mediaId]
+                zoom.reset()
+                zoomed = false
                 error = null
                 mediaItem?.let { lifecycleScope.launch { c.repository.recordPlay(it.mediaId) } }
             }
@@ -188,9 +197,10 @@ class VideoPlayerActivity : ComponentActivity() {
                 KeepScreenOn(true)
                 Box(
                     Modifier.fillMaxSize().background(Ground)
-                        .swipeSideways(enabled = true, own = { at -> view?.let { AppPlayer.onTimeBar(it, at.y) } == true }) {
+                        .swipeSideways(enabled = !zoomed, own = ::onTimeBar) {
                             if (it > 0) player.seekToNextMediaItem() else player.seekToPreviousMediaItem()
-                        },
+                        }
+                        .zoomGestures(Unit, zoom, own = ::onTimeBar) { zoomed = it },
                 ) {
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
@@ -198,7 +208,10 @@ class VideoPlayerActivity : ComponentActivity() {
                             AppPlayer.view(ctx, this@VideoPlayerActivity.player, onControls = { controlsVisible = it }, onFullscreen = { setFullscreen(it) })
                                 .also { view = it }
                         },
-                        update = { it.controllerShowTimeoutMs = if (infoOpen) 0 else Viewer.CHROME_MILLIS },
+                        update = {
+                            it.controllerShowTimeoutMs = if (infoOpen) 0 else Viewer.CHROME_MILLIS
+                            AppPlayer.show(it, zoom)
+                        },
                     )
                     if (waiting && error == null) ViewerLoading()
                     error?.let { msg ->
@@ -217,6 +230,9 @@ class VideoPlayerActivity : ComponentActivity() {
             }
         }
     }
+
+    /** A drag that starts on the time bar moves through the video: no swipe, no zoom. */
+    private fun onTimeBar(at: Offset) = view?.let { AppPlayer.onTimeBar(it, at.y) } == true
 
     /** After the file menu: a video that was renamed, moved or deleted leaves the list, and the next one plays. */
     private fun dropIfGone() {

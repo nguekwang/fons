@@ -3,6 +3,9 @@ package dev.nguekwang.vnitas.ui.photo
 import dev.nguekwang.vnitas.ui.files.rememberSelection
 import dev.nguekwang.vnitas.ui.files.SelectionBar
 import dev.nguekwang.vnitas.ui.common.Viewer
+import dev.nguekwang.vnitas.ui.common.Zoom
+import dev.nguekwang.vnitas.ui.common.zoomGestures
+import dev.nguekwang.vnitas.ui.common.TurnWithPhone
 import dev.nguekwang.vnitas.ui.common.KeepScreenOn
 import dev.nguekwang.vnitas.ui.common.ViewerChrome
 import dev.nguekwang.vnitas.ui.common.ViewerError
@@ -218,6 +221,7 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
     var slideshow by remember { mutableStateOf(false) }
     val current = items.peek(pager.currentPage)
 
+    TurnWithPhone()
     // A running slideshow is like a playing video: the screen stays on and the symbols go after a while.
     KeepScreenOn(slideshow)
     var info by remember { mutableStateOf(false) }
@@ -248,48 +252,14 @@ fun PhotoViewerScreen(a: Actions, queryId: Int, index: Int, path: String) {
 }
 
 /**
- * Pinch to zoom (1x to 5x), drag to pan while zoomed, double tap to toggle zoom. Used for the
+ * A photo with the zoom gestures of [zoomGestures]. Used for the
  * photos in horrea and the snaps opened from the fons tab. [model] is what Coil loads.
  */
 @Composable
 fun ZoomableImage(model: Any, description: String, key: Any, onTap: () -> Unit, onZoomChanged: (Boolean) -> Unit) {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    val zoom = remember(key) { Zoom() }
     Box(
-        Modifier.fillMaxSize()
-            .pointerInput(key) {
-                detectTapGestures(
-                    onTap = { onTap() },
-                    onDoubleTap = { tap ->
-                        if (scale > 1f) {
-                            scale = 1f
-                            offset = Offset.Zero
-                        } else {
-                            scale = 2.5f
-                            offset = (Offset(size.width / 2f, size.height / 2f) - tap) * 1.5f
-                        }
-                        onZoomChanged(scale > 1f)
-                    },
-                )
-            }
-            .pointerInput(key) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.size > 1 || scale > 1f) {
-                            scale = (scale * event.calculateZoom()).coerceIn(1f, 5f)
-                            val maxX = size.width * (scale - 1) / 2f
-                            val maxY = size.height * (scale - 1) / 2f
-                            val o = offset + event.calculatePan()
-                            offset = Offset(o.x.coerceIn(-maxX, maxX), o.y.coerceIn(-maxY, maxY))
-                            event.changes.forEach { if (it.positionChanged()) it.consume() }
-                        }
-                    } while (event.changes.any { it.pressed })
-                    if (scale <= 1f) offset = Offset.Zero
-                    onZoomChanged(scale > 1f)
-                }
-            },
+        Modifier.fillMaxSize().zoomGestures(key, zoom, onTap = onTap, onZoomChanged = onZoomChanged),
         contentAlignment = Alignment.Center,
     ) {
         SubcomposeAsyncImage(
@@ -297,10 +267,10 @@ fun ZoomableImage(model: Any, description: String, key: Any, onTap: () -> Unit, 
             contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
+                scaleX = zoom.scale
+                scaleY = zoom.scale
+                translationX = zoom.offset.x
+                translationY = zoom.offset.y
             },
             loading = { ViewerLoading() },
             error = { ViewerError(Icons.Filled.BrokenImage, "This photo cannot be shown") },

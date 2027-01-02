@@ -47,6 +47,8 @@ import dev.nguekwang.vnitas.AppContainer
 import dev.nguekwang.vnitas.playback.HostPlayback
 import dev.nguekwang.vnitas.ui.common.StepBar
 import dev.nguekwang.vnitas.ui.common.swipeSideways
+import dev.nguekwang.vnitas.ui.common.Zoom
+import dev.nguekwang.vnitas.ui.common.zoomGestures
 import dev.nguekwang.vnitas.ui.common.ViewerBar
 import dev.nguekwang.vnitas.ui.photo.ZoomableImage
 import dev.nguekwang.vnitas.ui.theme.Ground
@@ -90,9 +92,11 @@ fun SnapsScreen(c: AppContainer, onBack: () -> Unit) {
         player.setPlaybackSpeed(state.speed)
     }
     BackHandler(onBack = onBack)
+    val file = state.snaps.getOrNull(state.index)
 
-    Box(Modifier.fillMaxSize().background(Ground).swipeSideways(enabled = !state.zoomed, own = { state.onTimeBar(it) }) { state.show(state.index + it) }) {
-        val file = state.snaps.getOrNull(state.index)
+    Box(Modifier.fillMaxSize().background(Ground).swipeSideways(enabled = !state.zoomed, own = { state.onTimeBar(it) }) { state.show(state.index + it) }
+        // A video zooms with the gestures of a photo; the photo has them itself (ZoomableImage).
+        .then(if (file == null || Snaps.isPhoto(file)) Modifier else Modifier.zoomGestures(Unit, state.zoom, own = { state.onTimeBar(it) }) { state.zoomed = it })) {
         if (file == null) {
             Text(stringResource(R.string.no_snaps), color = LightGray, modifier = Modifier.align(Alignment.Center))
         } else if (Snaps.isPhoto(file)) {
@@ -109,6 +113,7 @@ fun SnapsScreen(c: AppContainer, onBack: () -> Unit) {
                         defaultArtwork = ContextCompat.getDrawable(ctx, R.drawable.ic_snap_audio)
                     }
                 },
+                update = { AppPlayer.show(it, state.zoom) },
             )
         }
         if (state.chrome || file == null) {
@@ -133,6 +138,9 @@ private class SnapsState(private val context: android.content.Context) {
     var chrome by mutableStateOf(true)
     var zoomed by mutableStateOf(false)
     var speed by mutableStateOf(1.0f)
+
+    /** The zoom of the video shown; each one starts unzoomed. */
+    val zoom = Zoom()
 
     /** The player's picture and controls, once a video or audio snap was shown. */
     var view: PlayerView? = null
@@ -174,6 +182,7 @@ private class SnapsState(private val context: android.content.Context) {
         if (target == index) return
         index = target
         zoomed = false
+        zoom.reset()
         chrome = true
         val file = snaps[target]
         val at = playable.indexOfFirst { it.path == file.path }
