@@ -76,10 +76,12 @@ fun SwipeToDelete(onSwipe: (() -> Unit)?, content: @Composable () -> Unit) {
  * screen left where the finger let go so that its exit slide starts there. Otherwise it goes back
  * up. A drag that a part of the screen took (the time slider) is left to it; with [overViews] the
  * swipe is seen first, for a screen whose content is an Android view that takes every touch.
+ * Not while [enabled] is false (a zoomed picture is moved by the finger instead).
  */
 @Composable
-fun SwipeDownToClose(onSwipe: () -> Unit, overViews: Boolean = false, content: @Composable () -> Unit) {
+fun SwipeDownToClose(onSwipe: () -> Unit, overViews: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
     val swiped by rememberUpdatedState(onSwipe)
+    val on by rememberUpdatedState(enabled)
     var dy by remember { mutableFloatStateOf(0f) }
     val limit = with(LocalDensity.current) { 96.dp.toPx() }
     val pass = if (overViews) PointerEventPass.Initial else PointerEventPass.Main
@@ -98,7 +100,7 @@ fun SwipeDownToClose(onSwipe: () -> Unit, overViews: Boolean = false, content: @
                         if (!change.pressed) break
                         total += change.positionChange()
                         if (from == null) {
-                            if (change.isConsumed || event.changes.size > 1) break
+                            if (!on || change.isConsumed || event.changes.size > 1) break
                             if (total.y > viewConfiguration.touchSlop && total.y > abs(total.x)) from = total.y
                         }
                         from?.let {

@@ -20,9 +20,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Taps on the player's picture (owner, 2027-01-02): one shows or hides the controls, two on the
- * right half go 10 seconds on, every further one 10 more, on the left half back; the controls
- * stay as they were before the first tap. With the controls shown or hidden.
+ * Taps on the player's picture (owner, 2027-01-02): one plays or pauses, two on the right half
+ * go 10 seconds on, every further one 10 more, on the left half back; play or pause stays as it
+ * was before the first tap. With the controls shown or hidden.
  */
 @UnstableApi
 @RunWith(RobolectricTestRunner::class)
@@ -58,20 +58,21 @@ class AppPlayerTapsTest {
             idle()
             player.seekTo(60_000)
 
+            // One tap plays or pauses (owner, 2027-01-02) and moves nothing.
+            val played = player.playWhenReady
             tap(view, 0.75f, 1)
             assertEquals("one tap, controls $shown", 60_000L, player.currentPosition)
-            assertEquals("one tap turns the controls, from $shown", !shown, view.isControllerFullyVisible)
-            tap(view, 0.75f, 1)
-            assertEquals(shown, view.isControllerFullyVisible)
+            assertEquals("one tap turns play, from $played", !played, player.playWhenReady)
+            player.playWhenReady = played
 
             tap(view, 0.75f, 2)
             assertEquals("two taps right, controls $shown", 70_000L, player.currentPosition)
-            assertEquals("controls after two taps, from $shown", shown, view.isControllerFullyVisible)
+            assertEquals("play after two taps, from $played", played, player.playWhenReady)
             tap(view, 0.75f, 4)
             assertEquals("four taps right, controls $shown", 100_000L, player.currentPosition)
             tap(view, 0.25f, 3)
             assertEquals("three taps left, controls $shown", 80_000L, player.currentPosition)
-            assertEquals("controls after three taps, from $shown", shown, view.isControllerFullyVisible)
+            assertEquals("play after three taps, from $played", played, player.playWhenReady)
         }
         player.seekTo(5_000)
         tap(view, 0.25f, 2)

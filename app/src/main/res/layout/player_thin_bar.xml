@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The thin time bar at the bottom of the player while it plays (AppPlayer's ZoomPlayerView):
+     a line with no knob until a finger drags it. -->
+<androidx.media3.ui.DefaultTimeBar xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/player_thin_bar"
+    android:layout_width="match_parent"
+    android:layout_height="24dp"
+    android:layout_gravity="bottom"
+    app:bar_height="2dp"
+    app:touch_target_height="24dp"
+    app:scrubber_enabled_size="0dp"
+    app:scrubber_disabled_size="0dp"
+    app:scrubber_dragged_size="12dp"
+    app:played_color="@color/gray_light"
+    app:scrubber_color="@color/gray_light"
+    app:unplayed_color="@color/gray_dark"
+    app:buffered_color="@color/gray_dark" />

@@ -37,7 +37,7 @@ What was built for each chapter of the specification, and where it lives. For ch
 
 ## 4. Video player (`ui/video/VideoPlayerActivity.kt`)
 
-List (thumbnail grid, sorting), full screen, play/pause, seek bar, 10 seconds back/forward (double taps on the left and right half; no buttons for it), playback speed (player settings button; initial value in temperatio), previous/next video (videos in the same folder), saving the playback position and resuming, keeps playing across rotation, full-screen button in landscape, subtitles (embedded in MKV and similar, and .srt/.vtt/.ass/.ssa/.ttml with the same name), display of network errors and unsupported codecs with retry.
+List (thumbnail grid, sorting), full screen, seek bar, playback speed, and no buttons to play, skip or change the video: one tap on the picture plays or pauses (the controls show while paused; while it plays only a thin time bar stays at the bottom, and dragging it seeks), a swipe to the left or right goes to the next or previous video (videos in the same folder), saving the playback position and resuming, keeps playing across rotation, full-screen button in landscape, subtitles (embedded in MKV and similar, and .srt/.vtt/.ass/.ssa/.ttml with the same name), display of network errors and unsupported codecs with retry, pinch zoom of the paused picture (1x to 5x, dragging while zoomed; playing again or another video returns to 1x; the same in the snaps' player), taps that follow each other on the left or right half skip 10 seconds back or forward each, with the sum so far (10s, 20s...) shown on that half.
 
 ## 5. Music player
 
@@ -64,7 +64,7 @@ Uses ExoPlayer's focus handling (pauses for other apps' playback and incoming ca
 
 ## 6. Photo viewer (`ui/photo/`)
 
-Grid (lazy loading), all or by folder, full view, pinch zoom (1x to 5x), dragging while zoomed, double tap, left/right swipe, slideshow (4 seconds), date taken (EXIF; only the first 256 KB is read with Range), file name, size and location. Once fetched, images are shown from the on-device disk cache and not fetched from B2 again.
+Grid (lazy loading), all or by folder, full view, pinch zoom (1x to 5x), dragging while zoomed, double tap, left/right swipe, slideshow (4 seconds; it waits while a photo is zoomed), date taken (EXIF; only the first 256 KB is read with Range), file name, size and location. Once fetched, images are shown from the on-device disk cache and not fetched from B2 again.
 
 ## 7. Search and file management (in the style of Google Files)
 

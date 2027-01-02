@@ -78,6 +78,9 @@ class VideoPlayerActivity : ComponentActivity() {
     private var player: Player? = null
     private var controlsVisible by mutableStateOf(true)
 
+    /** The paused picture is zoomed: a finger moves it and does not swipe the screen down. */
+    private var zoomed by mutableStateOf(false)
+
     /** Swiped down already. */
     private var lowered = false
 
@@ -93,12 +96,12 @@ class VideoPlayerActivity : ComponentActivity() {
 
         setContent {
             VNITASTheme {
-                SwipeDownToClose(onSwipe = ::lower, overViews = true) {
+                SwipeDownToClose(onSwipe = ::lower, overViews = true, enabled = !zoomed) {
                     Box(Modifier.fillMaxSize().background(Ground)) {
                         AndroidView(
                             modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
-                                AppPlayer.view(ctx, player, onControls = { controlsVisible = it }, onFullscreen = { setFullscreen(it) })
+                                AppPlayer.view(ctx, player, onControls = { controlsVisible = it }, onFullscreen = { setFullscreen(it) }, onZoomed = { zoomed = it })
                             },
                         )
                         if (controlsVisible) {
