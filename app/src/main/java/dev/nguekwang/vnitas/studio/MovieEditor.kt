@@ -262,11 +262,13 @@ private fun MovieEditor(a: Actions, project: Project, store: ProjectStore, initi
                 val m = movie
                 exporting = 0f
                 scope.launch {
-                    val comp = withContext(Dispatchers.IO) { MovieIo.composition(context, project, m) }
-                    val ok = comp?.let { c -> export(context, c) { exporting = it } }
-                    val out = ok?.let { file ->
-                        withContext(Dispatchers.IO) {
-                            StudioOutput.copy(context, StudioKind.VIDEO, "video/mp4", "mp4", file).also { file.delete() }
+                    val out = dev.nguekwang.vnitas.SelfUpdate.during {
+                        val comp = withContext(Dispatchers.IO) { MovieIo.composition(context, project, m) }
+                        val ok = comp?.let { c -> export(context, c) { exporting = it } }
+                        ok?.let { file ->
+                            withContext(Dispatchers.IO) {
+                                StudioOutput.copy(context, StudioKind.VIDEO, "video/mp4", "mp4", file).also { file.delete() }
+                            }
                         }
                     }
                     exporting = null

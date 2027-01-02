@@ -9,7 +9,6 @@ import androidx.core.app.NotificationCompat
 import androidx.lifecycle.asFlow
 import androidx.media3.common.util.UnstableApi
 import androidx.work.Constraints
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
@@ -81,7 +80,7 @@ object NetQueue {
  * a failure would drop everything queued behind it; the reason is shown instead.
  */
 @UnstableApi
-class NetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+class NetWorker(context: Context, params: WorkerParameters) : dev.nguekwang.vnitas.data.work.HeldWorker(context, params) {
     private val title get() = inputData.getString("title").orEmpty()
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
@@ -96,7 +95,7 @@ class NetWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
         else ForegroundInfo(NOTIFICATION, n)
     }
 
-    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
+    override suspend fun work(): Result = withContext(Dispatchers.IO) {
         val c = (applicationContext as App).container
         val id = inputData.getString("id") ?: return@withContext Result.success()
         val url = inputData.getString("url") ?: return@withContext Result.success()

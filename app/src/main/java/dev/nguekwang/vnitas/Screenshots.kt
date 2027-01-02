@@ -2,7 +2,6 @@ package dev.nguekwang.vnitas
 
 import android.content.Context
 import android.net.Uri
-import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -58,8 +57,8 @@ object Screenshots {
             .enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 
-    class Worker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-        override suspend fun doWork(): Result {
+    class Worker(context: Context, params: WorkerParameters) : dev.nguekwang.vnitas.data.work.HeldWorker(context, params) {
+        override suspend fun work(): Result {
             EventStore(applicationContext).current?.let { sweepInto(applicationContext, it) }
             purge(applicationContext)
             Snaps.purge(applicationContext)
